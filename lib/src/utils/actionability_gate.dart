@@ -179,24 +179,7 @@ Future<ActionabilityReport> ensureActionableForViews(
   //    which the JSON-RPC handler then propagates with a multi-kilobyte
   //    stack trace. Detect the lifecycle state up front and emit a typed
   //    stale envelope so the agent re-snaps + re-resolves.
-  try {
-    final RenderObject? probe = entry.element.findRenderObject();
-    if (probe == null) {
-      throw TapirActionabilityException(
-        ref: ref,
-        reason: 'defunct (element no longer attached to a render object)',
-      );
-    }
-  } on FlutterError catch (e) {
-    if (e.message.contains('inactive element') ||
-        e.message.contains('_ElementLifecycle.defunct')) {
-      throw TapirActionabilityException(
-        ref: ref,
-        reason: 'defunct (element no longer mounted)',
-      );
-    }
-    rethrow;
-  }
+  _ensureMounted(entry.element, ref);
 
   // 1. Enabled check — only meaningful when a SemanticsNode was captured at
   //    registration time. Synthetic entries (e.g. find_by_text) pass through
@@ -247,8 +230,14 @@ Future<ActionabilityReport> ensureActionableForViews(
   Rect currentRect = rect;
   // The pointer lands at the center, so a target whose center sits outside
   // the visible viewport (half under the keyboard, say) is scrolled in too;
-  // refusing still needs the whole rect outside, as it always has.
-  if (!viewport.contains(currentRect.center)) {
+  // refusing still needs the whole rect outside, as it always has. A center
+  // inside the window but outside a scroll view that clips it (scrolled up
+  // under a pinned header) is scrolled in as well: a pointer there reaches
+  // whatever is painted over the scroll view, not the target.
+  if (!_scrollVisibleViewportOf(
+    entry.element,
+    viewport,
+  ).contains(currentRect.center)) {
     final RenderObject? renderObject = entry.element.renderObject;
     if (renderObject != null && renderObject.attached) {
       // Only attempt scroll-into-view when a `Scrollable` ancestor exists —
@@ -262,6 +251,8 @@ Future<ActionabilityReport> ensureActionableForViews(
       if (hasScrollable) {
         renderObject.showOnScreen(duration: Duration.zero);
         await awaitFrameOrTimeout();
+        // The scroll can rebuild the target away (a recycled row).
+        _ensureMounted(entry.element, ref);
         final Rect? liveRect = _liveRectOf(entry.element);
         if (liveRect != null) {
           currentRect = liveRect;
@@ -289,6 +280,7 @@ Future<ActionabilityReport> ensureActionableForViews(
   if (checkStable) {
     final Rect baseline = _liveRectOf(entry.element) ?? currentRect;
     await awaitFrameOrTimeout();
+    _ensureMounted(entry.element, ref);
     final Rect? liveRect = _liveRectOf(entry.element);
     if (liveRect != null) {
       final double delta = _maxSideDelta(baseline, liveRect);
@@ -422,6 +414,49 @@ Rect _visibleViewportOf(FlutterView view) {
     (physical.width - insets.right) / dpr,
     (physical.height - insets.bottom) / dpr,
   );
+}
+
+/// Throws the typed `defunct` refusal when [element] has been deactivated or
+/// lost its render object, which `findRenderObject` would otherwise report as
+/// a raw [FlutterError]. Called before the first read and after every frame
+/// the gate awaits, since a frame can rebuild the target away.
+void _ensureMounted(Element element, String ref) {
+  try {
+    if (element.findRenderObject() == null) {
+      throw TapirActionabilityException(
+        ref: ref,
+        reason: 'defunct (element no longer attached to a render object)',
+      );
+    }
+  } on FlutterError catch (e) {
+    if (e.message.contains('inactive element') ||
+        e.message.contains('_ElementLifecycle.defunct')) {
+      throw TapirActionabilityException(
+        ref: ref,
+        reason: 'defunct (element no longer mounted)',
+      );
+    }
+    rethrow;
+  }
+}
+
+/// [viewport] narrowed to the part every [Scrollable] around [element] shows,
+/// in logical pixels.
+///
+/// An empty or inverted rect (a target wholly scrolled out of an inner scroll
+/// view) contains no point, which is what the caller asks about.
+Rect _scrollVisibleViewportOf(Element element, Rect viewport) {
+  Rect visible = viewport;
+  ScrollableState? scrollable = Scrollable.maybeOf(element);
+  while (scrollable != null) {
+    final RenderObject? box = scrollable.context.findRenderObject();
+    if (box is RenderBox && box.attached && box.hasSize) {
+      visible = visible.intersect(box.localToGlobal(Offset.zero) & box.size);
+    }
+    // From the Scrollable's own element the lookup reaches the next one out.
+    scrollable = Scrollable.maybeOf(scrollable.context);
+  }
+  return visible;
 }
 
 /// Re-resolves the live global-coordinate bounding rect of [entry]'s element,

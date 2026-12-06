@@ -33,7 +33,7 @@ Width or height is 0. Reason `zero rect`. Layout has not run yet: right after a 
 
 ### 3. Off-viewport
 
-The rect does not overlap the view. Under a `Scrollable` the gate calls `showOnScreen` once, waits a frame and checks again. Reason `off-viewport (rect=..., viewport=...)`. No scrollable ancestor, or a nested one the single call did not move: scroll explicitly, then retry.
+The rect does not overlap the view. Under a `Scrollable` the gate calls `showOnScreen` once, waits a frame and checks again; it does the same for a centre inside the view that a scroll view clips (scrolled under a pinned header), which would otherwise be refused as obscured. Reason `off-viewport (rect=..., viewport=...)`. No scrollable ancestor, or a nested one the single call did not move: scroll explicitly, then retry.
 
 ```text
 tapir_scroll { ref: "<a widget in the list>", dy: 400 }

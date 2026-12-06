@@ -1006,6 +1006,160 @@ void main() {
       final ActionabilityReport report = await future;
       expect(report.receivesEvents, equals(ReceivesEvents.skipped));
     });
+
+    testWidgets(
+      'a target scrolled under a pinned header, still inside the window, is '
+      'brought back instead of refused as obscured',
+      (WidgetTester tester) async {
+        // The window alone says the target is on screen, but its scroll view
+        // clips it: the pinned header above the scroll view is what a pointer
+        // at its centre reaches. Playwright scrolls such a target into view.
+        tester.view.physicalSize = const Size(400, 400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final ScrollController scroll = ScrollController();
+        addTearDown(scroll.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  GestureDetector(
+                    onTap: () {},
+                    child: const SizedBox(height: 100, width: 400),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      child: Column(
+                        children: <Widget>[
+                          SizedBox(
+                            height: 40,
+                            child: TextButton(
+                              key: const ValueKey<String>('target'),
+                              onPressed: () {},
+                              child: const Text('target'),
+                            ),
+                          ),
+                          const SizedBox(height: 1000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        scroll.jumpTo(30);
+        await tester.pump();
+
+        final Element target = tester.element(
+          find.byKey(const ValueKey<String>('target')),
+        );
+        final RefEntry entry = RefEntry(
+          // Under the 100px header: its centre (y 90) is above the scroll view.
+          rect: const Rect.fromLTWH(0, 70, 100, 40),
+          element: target,
+          groupId: 'g',
+          isTextField: false,
+        );
+
+        final Future<ActionabilityReport> future = ensureActionable(
+          entry,
+          ref: 'e1',
+          checkStable: false,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        await future;
+        expect(scroll.offset, equals(0));
+      },
+    );
+
+    testWidgets(
+      'a target the scroll-into-view unmounts is refused as defunct, not '
+      'with a raw framework error',
+      (WidgetTester tester) async {
+        // The frame the gate awaits after showOnScreen can rebuild the target
+        // away (a list recycling its row, a page reacting to the scroll). The
+        // read after that frame must classify it the way the preflight does.
+        tester.view.physicalSize = const Size(400, 400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final ScrollController scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+        addTearDown(shown.dispose);
+        scroll.addListener(() => shown.value = scroll.offset > 0);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  const SizedBox(height: 100, width: 400),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      child: Column(
+                        children: <Widget>[
+                          SizedBox(
+                            height: 40,
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable: shown,
+                              builder: (BuildContext context, bool value, _) =>
+                                  value
+                                  ? const Text('target')
+                                  : const SizedBox.shrink(),
+                            ),
+                          ),
+                          const SizedBox(height: 1000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        scroll.jumpTo(30);
+        await tester.pump();
+
+        final Element target = tester.element(find.text('target'));
+        final RefEntry entry = RefEntry(
+          rect: const Rect.fromLTWH(0, 70, 100, 40),
+          element: target,
+          groupId: 'g',
+          isTextField: false,
+        );
+
+        Object? error;
+        final Future<void> future = ensureActionable(
+          entry,
+          ref: 'e1',
+          checkStable: false,
+          checkReceivesEvents: false,
+        ).then<void>((_) {}, onError: (Object e) => error = e);
+        await tester.pump();
+        await tester.pump();
+        await future;
+
+        expect(
+          error,
+          isA<TapirActionabilityException>().having(
+            (TapirActionabilityException e) => e.reason,
+            'reason',
+            startsWith('defunct'),
+          ),
+        );
+      },
+    );
   });
 
   group('ensureActionable after the layout moved under the ref', () {

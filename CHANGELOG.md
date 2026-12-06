@@ -8,6 +8,13 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-07
+
+### Fixed
+
+- **A target scrolled under a pinned header is scrolled back into view instead of refused as obscured.** The actionability gate called `showOnScreen` only when the target's centre lay outside the window. A button that a page scroll had moved up under a fixed header is still inside the window, so the gate went straight to the hit test, found the header on top and failed with `obscured by other widget`, although one scroll would have revealed it; Playwright scrolls such a target into view. The gate now also scrolls when the centre is outside the area that every `Scrollable` around the target shows, and the refusal rules are unchanged. (`lib/src/utils/actionability_gate.dart`)
+- **A target that a frame awaited by the gate unmounts is refused as `defunct`, not with a raw framework error.** The gate checked the element's lifecycle only before its first read; the frame it awaits after a scroll-into-view or for the stable check can rebuild the target away (a recycled row), and the next read then threw `Cannot get renderObject of inactive element`, which the action handlers do not catch as a stale envelope. The same `defunct` check now runs after each of those frames. (`lib/src/utils/actionability_gate.dart`)
+
 ## [1.1.0] - 2026-11-18
 
 ### Added
@@ -635,7 +642,9 @@ Initial public release of `fluttersdk_dusk`. E2E driver for Flutter apps. Snapsh
 
 `DuskSnapshotEnricher` typedef, `DuskPlugin.install` / `DuskPlugin.enrichers` / `DuskPlugin.registerNavigateAdapter`, `RefRegistry` public methods (`register`, `lookup`, `registerQuery`, `lookupQuery`, `disposeAll`, `resetForTesting`), and every MCP tool name / `ext.dusk.*` extension name are part of the public 0.0.1 contract. Future releases keep these stable across the 0.x line; any change requires a coordinated bump with `magic` + `wind`.
 
-[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.0.2...HEAD
+[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.1.1...HEAD
+[1.1.1]: https://github.com/anilcancakir/tapir/compare/1.1.0...1.1.1
+[1.1.0]: https://github.com/anilcancakir/tapir/compare/1.0.2...1.1.0
 [1.0.2]: https://github.com/anilcancakir/tapir/compare/1.0.1...1.0.2
 [1.0.1]: https://github.com/anilcancakir/tapir/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/anilcancakir/tapir/compare/0.0.24...1.0.0
