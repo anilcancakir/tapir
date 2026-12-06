@@ -247,8 +247,14 @@ Future<ActionabilityReport> ensureActionableForViews(
   Rect currentRect = rect;
   // The pointer lands at the center, so a target whose center sits outside
   // the visible viewport (half under the keyboard, say) is scrolled in too;
-  // refusing still needs the whole rect outside, as it always has.
-  if (!viewport.contains(currentRect.center)) {
+  // refusing still needs the whole rect outside, as it always has. A center
+  // inside the window but outside a scroll view that clips it (scrolled up
+  // under a pinned header) is scrolled in as well: a pointer there reaches
+  // whatever is painted over the scroll view, not the target.
+  if (!_scrollVisibleViewportOf(
+    entry.element,
+    viewport,
+  ).contains(currentRect.center)) {
     final RenderObject? renderObject = entry.element.renderObject;
     if (renderObject != null && renderObject.attached) {
       // Only attempt scroll-into-view when a `Scrollable` ancestor exists —
@@ -422,6 +428,25 @@ Rect _visibleViewportOf(FlutterView view) {
     (physical.width - insets.right) / dpr,
     (physical.height - insets.bottom) / dpr,
   );
+}
+
+/// [viewport] narrowed to the part every [Scrollable] around [element] shows,
+/// in logical pixels.
+///
+/// An empty or inverted rect (a target wholly scrolled out of an inner scroll
+/// view) contains no point, which is what the caller asks about.
+Rect _scrollVisibleViewportOf(Element element, Rect viewport) {
+  Rect visible = viewport;
+  ScrollableState? scrollable = Scrollable.maybeOf(element);
+  while (scrollable != null) {
+    final RenderObject? box = scrollable.context.findRenderObject();
+    if (box is RenderBox && box.attached && box.hasSize) {
+      visible = visible.intersect(box.localToGlobal(Offset.zero) & box.size);
+    }
+    // From the Scrollable's own element the lookup reaches the next one out.
+    scrollable = Scrollable.maybeOf(scrollable.context);
+  }
+  return visible;
 }
 
 /// Re-resolves the live global-coordinate bounding rect of [entry]'s element,

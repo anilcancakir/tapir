@@ -1006,6 +1006,79 @@ void main() {
       final ActionabilityReport report = await future;
       expect(report.receivesEvents, equals(ReceivesEvents.skipped));
     });
+
+    testWidgets(
+      'a target scrolled under a pinned header, still inside the window, is '
+      'brought back instead of refused as obscured',
+      (WidgetTester tester) async {
+        // The window alone says the target is on screen, but its scroll view
+        // clips it: the pinned header above the scroll view is what a pointer
+        // at its centre reaches. Playwright scrolls such a target into view.
+        tester.view.physicalSize = const Size(400, 400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final ScrollController scroll = ScrollController();
+        addTearDown(scroll.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  GestureDetector(
+                    onTap: () {},
+                    child: const SizedBox(height: 100, width: 400),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      child: Column(
+                        children: <Widget>[
+                          SizedBox(
+                            height: 40,
+                            child: TextButton(
+                              key: const ValueKey<String>('target'),
+                              onPressed: () {},
+                              child: const Text('target'),
+                            ),
+                          ),
+                          const SizedBox(height: 1000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        scroll.jumpTo(30);
+        await tester.pump();
+
+        final Element target = tester.element(
+          find.byKey(const ValueKey<String>('target')),
+        );
+        final RefEntry entry = RefEntry(
+          // Under the 100px header: its centre (y 90) is above the scroll view.
+          rect: const Rect.fromLTWH(0, 70, 100, 40),
+          element: target,
+          groupId: 'g',
+          isTextField: false,
+        );
+
+        final Future<ActionabilityReport> future = ensureActionable(
+          entry,
+          ref: 'e1',
+          checkStable: false,
+        );
+        await tester.pump();
+        await tester.pump();
+
+        await future;
+        expect(scroll.offset, equals(0));
+      },
+    );
   });
 
   group('ensureActionable after the layout moved under the ref', () {
