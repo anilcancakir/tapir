@@ -67,9 +67,12 @@ substring, so adding, removing, or reordering checks is a breaking change.
    resizes between actions are honoured). Visible means the view minus its
    `viewInsets`: the app keeps laying out under a soft keyboard, but a
    pointer there never reaches it. When the rect's centre lies outside the
-   visible viewport the gate first attempts `RenderObject.showOnScreen` to
-   bring the element into view, then re-checks; it fails only when
-   scroll-into-view cannot place the target inside the viewport. Skipped
+   visible viewport, or outside the part of it that every enclosing
+   `Scrollable` shows (a target scrolled up under a pinned header is inside
+   the window but clipped by its scroll view), the gate first attempts
+   `RenderObject.showOnScreen` to bring the element into view, then
+   re-checks; it fails only when scroll-into-view cannot place the target
+   inside the viewport. Skipped
    gracefully when no `FlutterView` is attached (headless test harnesses,
    multi-view race).
 4. **Stable**: the entry's bounding box, sampled from the
