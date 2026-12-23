@@ -537,6 +537,50 @@ void main() {
         expect(ctx.lastParams, containsPair('rect', '10,20,30,40'));
       });
 
+      test(
+        '--find clips to the widget with that label, rect included',
+        () async {
+          StateFile.debugHomeOverride = tempDir.path;
+
+          final ctx = _StubContext(
+            input: MapInput({
+              'output': '${tempDir.path}/region.jpg',
+              'find': 'Total',
+              'rect': '10,20,30,40',
+            }),
+            output: BufferedOutput(),
+            response: const {'base64': 'AA=='},
+          );
+
+          final exit = await TapirScreenshotCommand().handle(ctx);
+
+          expect(exit, equals(0));
+          expect(ctx.lastParams, containsPair('ref', 'text=Total'));
+          expect(ctx.lastParams, containsPair('rect', '10,20,30,40'));
+        },
+      );
+
+      test('two targets are refused without a capture', () async {
+        StateFile.debugHomeOverride = tempDir.path;
+
+        final output = BufferedOutput();
+        final ctx = _StubContext(
+          input: MapInput({
+            'output': '${tempDir.path}/region.jpg',
+            'ref': 'e5',
+            'find': 'Total',
+          }),
+          output: output,
+          response: const {'base64': 'AA=='},
+        );
+
+        final exit = await TapirScreenshotCommand().handle(ctx);
+
+        expect(exit, equals(1));
+        expect(ctx.lastMethod, isNull);
+        expect(output.content, contains('--find-key'));
+      });
+
       test('native path omits ref and rect when not supplied', () async {
         StateFile.debugHomeOverride = tempDir.path;
 

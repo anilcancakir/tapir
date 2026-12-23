@@ -4,9 +4,11 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:set_checkbox --ref=<ref> --value=<true|false>`: set the
-/// checked state of a Checkbox or Switch widget identified by a snapshot ref.
+/// `dowel tapir:set_checkbox --ref=<ref> --value=<true|false>` (or
+/// `--find=<label>`, `--find-key=<key>`): set the checked state of a Checkbox or
+/// Switch widget.
 ///
 /// Wraps the `ext.tapir.set_checkbox` VM Service extension which reads the
 /// widget's current checked state via a Semantics/element walk, then either
@@ -18,7 +20,7 @@ class TapirSetCheckboxCommand extends DowelCommand {
 
   @override
   String get description =>
-      'Set the checked state of a Checkbox or Switch widget by ref.';
+      'Set the checked state of a Checkbox or Switch widget.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -26,9 +28,9 @@ class TapirSetCheckboxCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Widget ref token from a prior tapir:snap call (e.g. e5).',
+    addRefOptions(
+      parser,
+      refHelp: 'Widget ref token from a prior tapir:snap call (e.g. e5).',
     );
     parser.addOption('value', help: 'Target checked state: "true" or "false".');
     parser.addFlag(
@@ -52,13 +54,10 @@ class TapirSetCheckboxCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final String? ref = ctx.input.option('ref') as String?;
-    final String? value = ctx.input.option('value') as String?;
+    final String? ref = requireRefOption(ctx);
+    if (ref == null) return 1;
 
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error('Provide --ref with a widget ref token (e.g. e5).');
-      return 1;
-    }
+    final String? value = ctx.input.option('value') as String?;
     if (value == null || value.isEmpty) {
       ctx.output.error('Provide --value as "true" or "false".');
       return 1;

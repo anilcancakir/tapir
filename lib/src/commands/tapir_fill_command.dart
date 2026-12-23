@@ -4,9 +4,11 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 import 'web_visibility.dart';
 
-/// `dowel tapir:fill --ref=<eN|qN> --text=<value>`: focus, clear, type, and
+/// `dowel tapir:fill --ref=<eN|qN> --text=<value>` (or `--find=<label>`,
+/// `--find-key=<key>`): focus, clear, type, and
 /// settle a text field in one call (replaces the manual focus + clear + type +
 /// settle + stale-retry dance). Routes through `ext.tapir.fill`, which composes
 /// the gated focus / clear / type handlers and retries once on a stale handle.
@@ -16,7 +18,7 @@ class TapirFillCommand extends DowelCommand {
 
   @override
   String get description =>
-      'Focus, clear, and type into a text field by ref (one-call fill).';
+      'Focus, clear, and type into a text field (one-call fill).';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -24,10 +26,9 @@ class TapirFillCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Text-field ref token (e.g. e5 or q3) from a prior tapir:snap.',
-      mandatory: true,
+    addRefOptions(
+      parser,
+      refHelp: 'Text-field ref token (e.g. e5 or q3) from a prior tapir:snap.',
     );
     parser.addOption(
       'text',
@@ -61,13 +62,8 @@ class TapirFillCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error(
-        'Missing --ref=<eN|qN>. Run tapir:snap first to obtain refs.',
-      );
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final text = ctx.input.option('text') as String?;
     if (text == null) {
       ctx.output.error('Missing --text=<value>.');

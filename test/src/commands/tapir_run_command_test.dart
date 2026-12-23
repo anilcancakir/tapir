@@ -1,8 +1,31 @@
 import 'package:dowel/dowel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:tapir/src/commands/tapir_fill_command.dart';
 import 'package:tapir/src/commands/tapir_resize_viewport_command.dart';
 import 'package:tapir/src/commands/tapir_run_command.dart';
+import 'package:tapir/src/commands/tapir_tap_command.dart';
+
+/// Records the params of every extension call and answers an empty payload.
+final class _FakeVmClient implements VmServiceClient {
+  final List<Map<String, dynamic>> params = <Map<String, dynamic>>[];
+
+  @override
+  Future<String> getMainIsolateId() async => 'isolates/1';
+
+  @override
+  Future<T> callServiceExtension<T>(
+    String method, {
+    required String isolateId,
+    Map<String, dynamic>? params,
+  }) async {
+    this.params.add(params!);
+    return <String, dynamic>{} as T;
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// A connected verb that records what it was handed and answers [exitCode].
 class _FakeVerb extends DowelCommand {
@@ -312,6 +335,86 @@ void main() {
 
       expect(exit, 1);
       expect(output.content, contains('No steps'));
+    });
+  });
+
+  // The real verbs: their targets come out of the step line through their own
+  // parser.
+  group('TapirRunCommand step targets', () {
+    Future<int> run(
+      List<String> steps,
+      _FakeVmClient client,
+      BufferedOutput output,
+    ) {
+      final DowelRegistry registry = DowelRegistry()
+        ..registerAll(<DowelCommand>[
+          TapirRunCommand(),
+          TapirFillCommand(),
+          TapirTapCommand(),
+        ]);
+      return TapirRunCommand().handle(
+        DowelContext.connected(
+          MapInput(<String, dynamic>{'steps': steps}),
+          output,
+          client,
+          registry: registry,
+        ),
+      );
+    }
+
+    test('sends --find and --find-key as selectors', () async {
+      final _FakeVmClient client = _FakeVmClient();
+
+      final int exit = await run(
+        <String>[
+          'fill --find=Name --text=hello',
+          'fill --find="Full name" --text="a b"',
+          'tap --find \'Sign in\'',
+          'tap --find="a=b"',
+          'tap --find-key=save-button',
+        ],
+        client,
+        BufferedOutput(),
+      );
+
+      expect(exit, 0);
+      expect(client.params.map((Map<String, dynamic> p) => p['ref']), <String>[
+        'text=Name',
+        'text=Full name',
+        'text=Sign in',
+        'text=a=b',
+        'key=save-button',
+      ]);
+      expect(client.params[1]['text'], 'a b');
+    });
+
+    test('refuses a step without a target and names all three', () async {
+      final _FakeVmClient client = _FakeVmClient();
+      final BufferedOutput output = BufferedOutput();
+
+      final int exit = await run(<String>['fill --text=hello'], client, output);
+
+      expect(exit, 1);
+      expect(client.params, isEmpty);
+      expect(
+        output.content,
+        allOf(contains('--ref'), contains('--find='), contains('--find-key')),
+      );
+    });
+
+    test('refuses a step with two targets without a call', () async {
+      final _FakeVmClient client = _FakeVmClient();
+      final BufferedOutput output = BufferedOutput();
+
+      final int exit = await run(
+        <String>['tap --ref=e5 --find=Save'],
+        client,
+        output,
+      );
+
+      expect(exit, 1);
+      expect(client.params, isEmpty);
+      expect(output.content, contains('only one of'));
     });
   });
 }

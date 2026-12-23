@@ -53,12 +53,12 @@ On web with a `cdpPort` in the session, `snap`, `observe`, `tap`, `fill`, `type`
 
 | Flag | Default | On |
 |:---|:---|:---|
-| `--ref=<eN or qN>` | required | The ref-taking verbs |
+| `--ref=<eN or qN>`, `--find=<label>`, `--find-key=<key>` | exactly one | The ref-taking verbs; `screenshot` takes at most one. `--find` and `--find-key` reach the app as `ref=text=<label>` and `ref=key=<value>`; `drag` takes a selector string in `--fromRef` / `--toRef` instead |
 | `--[no-]checkStable`, `--[no-]checkReceivesEvents` | on | `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `type`, `fill`, `set_checkbox` |
 | `--includeSnapshot` | off (the MCP tools default it on) | The action verbs; prints the envelope with the post-action snapshot |
 | `--snapshot=full\|diff\|none` | none | `tap`, `fill`, `type`, `navigate`, `scroll`; prints the snapshot after the summary and overrides `--includeSnapshot` |
 
-Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), except `tapir:drag`, which takes `--fromRef` and `--toRef` (`--startRef` and `--endRef` also work).
+Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), except `--find` and `--find-key` (the `ref` parameter over MCP) and `tapir:drag`, which takes `--fromRef` and `--toRef` (`--startRef` and `--endRef` also work).
 
 ## Commands by family
 
@@ -78,12 +78,14 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:find --key="login-submit"
 ```
 
-`tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to `--ref` and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers `--ref` captures, because a full-viewport browser capture carries no frame signal.
+`tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to the target widget and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers widget captures, because a full-viewport browser capture carries no frame signal.
 
 ### Pointer
 
 ```bash
-./bin/dowel tapir:tap --ref=e7
+./bin/dowel tapir:tap --find="Sign in"                  # no snapshot needed
+./bin/dowel tapir:tap --find-key=save-button
+./bin/dowel tapir:tap --ref=e7                          # a ref from tapir:snap
 ./bin/dowel tapir:tap --ref=q3 --no-checkStable         # an intentionally animated target
 ./bin/dowel tapir:tap --ref=e7 --snapshot=diff
 ./bin/dowel tapir:tap --ref=e7 --until="Saved"          # --untilTimeoutMs, default 3000
@@ -98,7 +100,7 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ### Text and keys
 
 ```bash
-./bin/dowel tapir:fill --ref=e4 --text="user@example.com"   # focus, clear, type, settle
+./bin/dowel tapir:fill --find=Email --text="user@example.com"   # focus, clear, type, settle
 ./bin/dowel tapir:fill --ref=q3 --text=""                   # clear
 ./bin/dowel tapir:type --ref=e4 --text="user@example.com"
 ./bin/dowel tapir:clear --ref=e4
@@ -158,7 +160,7 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ### Batch and reload
 
 ```bash
-./bin/dowel tapir:run "tap --ref=q3" "fill --ref=q1 --text=\"a b\"" "snap --grep Total"
+./bin/dowel tapir:run "tap --find=Add" "fill --find=Name --text=\"a b\"" "snap --grep Total"
 ./bin/dowel tapir:run --continue "press_key --key=Escape" "snap"
 ./bin/dowel tapir:hot_reload_and_snap
 ./bin/dowel tapir:hot_reload_and_snap --no-screenshot
@@ -212,7 +214,7 @@ dart run tapir tapir:install
 ```bash
 set -e
 ./bin/dowel tapir:snap > /dev/null                         # baseline for the diff
-./bin/dowel tapir:tap --ref=e7 --snapshot=diff
+./bin/dowel tapir:tap --find=Save --snapshot=diff
 ./bin/dowel tapir:wait_for --text="Saved" --timeoutMs=8000
 ./bin/dowel tapir:observe --roles=button | jq -r '.candidates[].label'
 ./bin/dowel tapir:tap --ref=e7 --json | jq '.effect.changed'

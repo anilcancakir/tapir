@@ -57,11 +57,12 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_wait_for_network_idle](#tapir_wait_for_network_idle)
 - [Related Documentation](#related-documentation)
 
-A minimal session: read the screen, then act on a ref from the snapshot.
+A minimal session: act on a control by its label, then check the result. Snapshot when you need to discover
+what is on screen. See [The `ref` parameter](#the-ref-parameter).
 
 ```json
+{ "name": "tapir_tap", "arguments": { "ref": "text=Sign in" } }
 { "name": "tapir_snap", "arguments": { "interactiveOnly": true } }
-{ "name": "tapir_tap", "arguments": { "ref": "e5" } }
 ```
 
 <a name="the-ref-parameter"></a>
@@ -211,7 +212,7 @@ Empty the `TextEditingController` backing the resolved text field (Playwright
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref of a `TextField` / `TextFormField` / `EditableText` (e.g. `"e5"`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of a `TextField` / `TextFormField` / `EditableText`. |
 | `includeSnapshot` | boolean | no | Embed the post-clear snapshot. Default `false`. |
 
 ### Returns
@@ -386,7 +387,7 @@ widget's centre with ~100ms between them (Playwright double-click model). Trigge
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref from a prior `tapir_snap`. Shape `e<N>` or `q<N>`. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -420,8 +421,8 @@ Move events + Up sequence from `startRef`'s centre to `endRef`'s centre.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `startRef` | string | yes | Source widget ref (`e<N>`). |
-| `endRef` | string | yes | Target widget ref (`e<N>`). |
+| `startRef` | string | yes | [Ref or selector](#the-ref-parameter) of the source widget. |
+| `endRef` | string | yes | [Ref or selector](#the-ref-parameter) of the target widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -536,7 +537,7 @@ once when the ref goes stale mid-fill. Replaces the manual focus + clear + type 
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Text-field ref token (`e<N>` or `q<N>`) from a prior `tapir_snap` / `tapir_find`. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the text field. |
 | `text` | string | yes | Value to set. Replaces existing content. Pass `""` to clear. |
 | `includeSnapshot` | boolean | no | Embed the post-fill snapshot (default `true`). |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -623,7 +624,7 @@ parity). Walks to the nearest `Focus` ancestor and calls `requestFocus()`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (e.g. `"e5"`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed the post-focus snapshot. Default `false`. |
 
 ### Returns
@@ -729,7 +730,7 @@ Hover a mouse cursor over a widget by ref. Mouse-only (no touch equivalent). Syn
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -1272,7 +1273,7 @@ parity). Injects `PointerDownEvent` + 50ms hold + `PointerUpEvent` (mouse kind,
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1348,7 +1349,7 @@ fallback is CLI-only and does not apply to this MCP tool.
 |:---|:---|:---|:---|
 | `format` | string | no | `jpeg` or `png`. Default `jpeg`. |
 | `quality` | integer | no | JPEG quality 0-100 (higher is better). Default `70`. Ignored when format is `png`. |
-| `ref` | string | no | Capture only this widget: an `e<N>` from `tapir_snap` or a `q<N>` from `tapir_find`. Omit for the whole viewport. |
+| `ref` | string | no | Capture only this widget, by [ref or selector](#the-ref-parameter). Omit for the whole viewport. |
 | `rect` | string | no | Sub-rect `"x,y,w,h"` in logical pixels, relative to the ref's top-left. Requires `ref`. |
 
 Reach for `ref` whenever the question is about one component. A full-screen capture of a
@@ -1502,7 +1503,7 @@ the control. A state that already equals `value` taps nothing, so the gate does 
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Ref (`e<N>`) of the checkbox, switch or radio, or of a node around or above one. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the checkbox, switch or radio, or of a node around or above one. |
 | `value` | string | yes | `"true"` or `"false"` (target checked state). The extension also reads `"1"` and `"0"` (the CLI passes `--value` through as given); any other text is refused as `invalid_param`, since reading it as true would tick a box for `"flase"`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1652,7 +1653,7 @@ detached render objects). A button whose host rebuilt it into a shifted slot bet
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | Post-tap snapshot: `full` (the default), `diff` or `none`. `diff` returns only the lines the tap changed since your last unfiltered snapshot (a `tapir_snap` or an earlier action): a changed row is `- <old line>` then `+ <new line>`, an added row `+ `, a removed row `- `, then a `(K of N lines changed)` footer, and the payload adds `snapshotMode: "diff"`. With no baseline yet the full text comes back. A filtered `tapir_snap` (`grep`, `within`, `depth`, `interactiveOnly`) never records the baseline, and a hot restart clears it. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -1719,7 +1720,7 @@ paragraph.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1750,7 +1751,7 @@ append).
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | TextField widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the text field. |
 | `text` | string | yes | Text to enter. Pass empty string to clear. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |

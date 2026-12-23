@@ -1,8 +1,8 @@
 # tapir:tap
 
-Synthesise a tap at the widget identified by a snapshot ref token.
+Synthesise a tap at the widget named by a label, a key or a ref token.
 
-`tapir:tap` is the primary action command: every interactive flow in an agent-driven test starts with a `tapir:snap` (to obtain `eN` refs) followed by one or more `tapir:tap --ref=<eN>` calls. The handler routes through the actionability gate (defunct, enabled, zero rect, off-viewport, stable, receives events) before the pointer event leaves the VM. A gate failure throws `TapirActionabilityException` and surfaces as a structured error; the agent re-snaps or re-finds rather than silently retrying.
+`tapir:tap` is the primary action command: name the control with `--find=<label>` or `--find-key=<key>` and tap it in one call, or pass an `eN` ref from `tapir:snap` when you had to discover what is on screen. The handler routes through the actionability gate (defunct, enabled, zero rect, off-viewport, stable, receives events) before the pointer event leaves the VM. A gate failure throws `TapirActionabilityException` and surfaces as a structured error; the agent re-snaps or re-finds rather than silently retrying.
 
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)
@@ -15,7 +15,7 @@ Synthesise a tap at the widget identified by a snapshot ref token.
 ## Synopsis
 
 ```
-dart run tapir tapir:tap --ref=<eN|qN>
+dart run tapir tapir:tap (--find=<label> | --find-key=<key> | --ref=<eN|qN>)
                                    [--includeSnapshot]
                                    [--snapshot=full|diff|none]
                                    [--[no-]checkStable]
@@ -36,7 +36,9 @@ The pointer is dispatched at the target's LIVE centre: the handler re-resolves t
 
 | Option | Type | Default | Required | Description |
 |:--------|:------|:---------|:----------|:-------------|
-| `--ref` | string | (none) | yes (`mandatory: true`) | Snapshot ref token (e.g. `e1` from a prior `tapir:snap`, or `q1` from a prior `tapir:find`). Empty values trigger a CLI-side error with exit code `1` before the VM Service call is made. |
+| `--ref` | string | (none) | one target | Snapshot ref token (e.g. `e1` from a prior `tapir:snap`, or `q1` from a prior `tapir:find`). An empty value counts as not given. |
+| `--find` | string | (none) | one target | Label of the widget, matched exactly; sent as `ref: "text=<label>"`. An empty value is an error. |
+| `--find-key` | string | (none) | one target | `Key` of the widget; sent as `ref: "key=<value>"`. An empty value is an error. |
 | `--includeSnapshot` | flag | `false` | no | Embed the post-tap snapshot YAML in the response. Useful when the tap is expected to trigger a navigation or modal and the next agent step needs the fresh tree. |
 | `--snapshot` | `full`, `diff` or `none` | (none) | no | Print the post-tap snapshot after the one-line summary and override `--includeSnapshot`. `full` is the whole tree; `diff` is only the lines the tap changed since your last unfiltered snapshot (a `tapir:snap` or an earlier action), as `- old` then `+ new` per changed row, `+ ` for an added row, `- ` for a removed one, and a `(K of N lines changed)` footer; `none` prints nothing. With no baseline yet, `diff` returns the full text. Over MCP this is the `snapshot` enum on `tapir_tap`. |
 | `--checkStable` | flag | `true` | no | Run the Stable (2-frame rect-unchanged) actionability gate. Disable when targeting an animating widget that intentionally rebuilds across frames. |
@@ -44,6 +46,8 @@ The pointer is dispatched at the target's LIVE centre: the handler re-resolves t
 | `--retarget` | flag | `true` | no | Send a tap on a merged boundary to its one labelled control. `--no-retarget` taps the boundary centre (see below). |
 | `--until` | string | (none) | no | After the tap settles, poll the live element tree (same loop as `tapir:wait_for`) for a `Text` whose data equals this value, up to the `--untilTimeoutMs` timeout (default 3000ms), and add an `untilMatched` boolean to the response reporting whether it appeared. Use to confirm a navigation / state change in one call instead of a separate `tapir:wait_for`. Off by default, which keeps the response shape unchanged. Setting `--until` always prints the JSON envelope (so `untilMatched` is visible) regardless of `--includeSnapshot`. |
 | `--untilTimeoutMs` | int | `3000` | no | Timeout in milliseconds for the `--until` poll. Ignored when `--until` is not set. |
+
+Give exactly one of `--ref`, `--find` and `--find-key`: none, or more than one, exits `1` before the VM Service call. How a selector matches is in [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter).
 
 The two `check*` flags default to `true`. Disable them with the inverted form (`--no-checkStable`, `--no-checkReceivesEvents`) when the target genuinely should not be subject to that precondition.
 
@@ -57,7 +61,7 @@ The two `check*` flags default to `true`. Disable them with the inverted form (`
 | Exit code | Meaning |
 |:-----------|:---------|
 | `0` | Tap synthesised. The handler emits either `Tapped <ref>` (default) or the full JSON envelope when `--includeSnapshot` is set. |
-| `1` | `--ref` was missing or empty (CLI-side guard fires before the VM Service call). |
+| `1` | No target, more than one, or an empty `--find` / `--find-key` (CLI-side guard fires before the VM Service call). |
 | non-zero | VM Service handler returned `ServiceExtensionResponse.error`. Common causes: ref not found in the registry, actionability gate failure, no running app at the recorded URI. |
 
 **Success envelope (default, `--includeSnapshot` off):**
@@ -133,7 +137,19 @@ See [Reference: Actionability gate](../reference/actionability-gate.md) for the 
 <a name="examples"></a>
 ## Examples
 
-### 1. Tap a button by its snapshot ref
+### 1. Tap a button by its label
+
+```bash
+dart run tapir tapir:tap --find="Continue"
+```
+
+Expected output (illustrative):
+
+```
+✓ Tapped text=Continue
+```
+
+When the label is unknown or several controls share it, discover the ref first:
 
 ```bash
 dart run tapir tapir:snap > /tmp/snap.yaml
@@ -200,7 +216,7 @@ After the tap, the handler polls the element tree for a `Text("Welcome back")` u
 <a name="related-documentation"></a>
 ## Related Documentation
 
-- [tapir:snap](tapir-snap.md): produce the `eN` refs that `tapir:tap` consumes.
+- [tapir:snap](tapir-snap.md): discover what is on screen and get `eN` refs.
 - [tapir:find](tapir-find.md): mint a re-resolvable `qN` handle that survives rebuilds; pass it as `--ref=q1`.
 - [tapir:observe](tapir-observe.md): structured candidate list when the agent needs more than the raw Semantics tree.
 - [Reference: Actionability gate](../reference/actionability-gate.md): full ordering and message format the agent branches on.

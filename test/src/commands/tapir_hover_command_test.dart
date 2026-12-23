@@ -60,6 +60,17 @@ void main() {
       expect(output.content, contains('ref'));
     });
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Save'}),
+        output: BufferedOutput(),
+      );
+
+      await TapirHoverCommand().handle(ctx);
+
+      expect(ctx.lastParams, containsPair('ref', 'text=Save'));
+    });
+
     test('handle returns 0 on success', () async {
       final ctx = _StubContext(
         input: MapInput(const {'ref': 'e7'}),

@@ -4,15 +4,17 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:right_click --ref=<eN>` — secondary mouse button click.
+/// `dowel tapir:right_click --ref=<eN>` (or `--find=<label>`,
+/// `--find-key=<key>`): secondary mouse button click.
 class TapirRightClickCommand extends DowelCommand {
   @override
   String get name => 'tapir:right_click';
 
   @override
   String get description =>
-      'Fire a right (secondary mouse button) click at the widget identified by --ref.';
+      'Fire a right (secondary mouse button) click at the target widget.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -20,11 +22,7 @@ class TapirRightClickCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Widget ref token (e.g. e5).',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Widget ref token (e.g. e5).');
     parser.addFlag(
       'includeSnapshot',
       help: 'Embed the post-action snapshot in the response.',
@@ -44,11 +42,8 @@ class TapirRightClickCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error('Missing --ref=<eN>.');
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final includeSnapshot =
         (ctx.input.option('includeSnapshot') as bool?) ?? false;
     final checkStable = (ctx.input.option('checkStable') as bool?) ?? true;

@@ -1,6 +1,6 @@
 # tapir
 
-> Drive a running Flutter app from an LLM agent or a CI script: snapshot the Semantics tree, act on stable refs through an actionability gate, and read back what each action changed, as `tapir_*` MCP tools and `tapir:*` CLI commands on the `dowel` substrate.
+> Drive a running Flutter app from an LLM agent or a CI script: act on a control by label, key or snapshot ref through an actionability gate, and read back what each action changed, as `tapir_*` MCP tools and `tapir:*` CLI commands on the `dowel` substrate.
 
 **Stack**: Dart >=3.13, Flutter >=3.47. A `dowel` plugin: `TapirDowelProvider` adds the `tapir:*` commands and `tapir_*` MCP tools, which call `ext.tapir.*` VM Service extensions inside the app. Install only outside release builds.
 
@@ -47,7 +47,7 @@ Any Flutter target that exposes a VM Service in a debug or profile build: Androi
 
 ## Rules for agents
 
-- Snapshot first, then act on a ref from that snapshot. `e<N>` (from `tapir_snap`) names one node of one snapshot; `q<N>` (from `tapir_find` or `tapir_observe`) re-resolves on every action. Hold a `q<N>` across retries, navigation and hot reload.
+- Act on a known control by selector, with no snapshot first: `ref: "text=<label>"` or `"key=<value>"` (CLI `--find=<label>` / `--find-key=<key>`); no match or an ambiguous one is refused. Snapshot to discover what is on screen. `e<N>` (from `tapir_snap`) names one node of one snapshot; `q<N>` (from `tapir_find` or `tapir_observe`) re-resolves on every action. Hold a `q<N>` across retries, navigation and hot reload.
 - Branch on the gate's reason substring: `defunct` (`defunct (element no longer mounted)` or `defunct (element no longer attached to a render object)`, both frozen text), `not enabled`, `zero rect`, `off-viewport (rect=..., viewport=...)`, `not stable (rect changed by Xpx)`, `obscured by other widget (top=...)`. A retry of `not enabled` fails the same way.
 - A success means dispatched. Read `effect` (`changed`, `verified`, `value`, `target.matchKind`) before concluding anything happened.
 - While a response carries `warnings`, the app is not producing frames: an empty snapshot is not an empty screen. Follow its `hint` and retry. `framesForced: true` is normal.

@@ -4,15 +4,17 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:hover --ref=<eN>` — hover the pointer over a widget by ref token.
+/// `dowel tapir:hover --ref=<eN>` (or `--find=<label>`, `--find-key=<key>`):
+/// hover the pointer over a widget.
 class TapirHoverCommand extends DowelCommand {
   @override
   String get name => 'tapir:hover';
 
   @override
   String get description =>
-      'Hover the pointer over a widget by ref token (from prior tapir:snap).';
+      'Hover the pointer over a widget named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -20,11 +22,7 @@ class TapirHoverCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Snapshot ref token (e.g. e1).',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Snapshot ref token (e.g. e1).');
     parser.addFlag(
       'includeSnapshot',
       help: 'Embed the post-hover snapshot in the response.',
@@ -44,13 +42,8 @@ class TapirHoverCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error(
-        'Missing --ref=<eN>. Run tapir:snap first to obtain refs.',
-      );
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final includeSnapshot =
         (ctx.input.option('includeSnapshot') as bool?) ?? false;
     final checkStable = (ctx.input.option('checkStable') as bool?) ?? true;

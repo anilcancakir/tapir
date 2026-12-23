@@ -1,6 +1,6 @@
 # Workflows
 
-Playbooks for the longer loops an agent runs through tapir. Each assumes the app is running and `./bin/dowel tapir:doctor` is clean. Calls are shown as MCP tools; the `tapir:*` command takes most of the same parameters as flags, but not all (`tapir:screenshot` requires `--output`, which the tool does not); `cli-commands.md` lists each command's flags. Ref numbers are illustrative: use the ones the previous call returned.
+Playbooks for the longer loops an agent runs through tapir. Each assumes the app is running and `./bin/dowel tapir:doctor` is clean. Calls are shown as MCP tools; the `tapir:*` command takes most of the same parameters as flags, but not all (`tapir:screenshot` requires `--output`, which the tool does not); `cli-commands.md` lists each command's flags. Target a known control with `ref: "text=<label>"` or `"key=<value>"` (rules in `actionability-and-refs.md`) and snapshot to discover. Labels and ref numbers are illustrative: use the ones on your screen.
 
 ## Contents
 
@@ -18,37 +18,33 @@ Playbooks for the longer loops an agent runs through tapir. Each assumes the app
 ## Fill a form and submit
 
 ```text
-1. tapir_observe { roles: "textbox,button" }
-   candidates: q1 textbox "Email" (magicFormField: email), q2 textbox "Password", q3 button "Sign in"
-2. tapir_fill { ref: "q1", text: "user@example.com" }     effect.verified must be true
-3. tapir_fill { ref: "q2", text: "secret" }
-4. tapir_tap { ref: "q3" }                                a disabled button fails "not enabled"
-5. tapir_wait_for { text: "Welcome back", timeoutMs: 8000 }       the text the sign-in result adds; the in-flight count alone does not prove the UI updated
-6. tapir_snap { interactiveOnly: true }                   an error label, a banner, or the next screen
+1. tapir_fill { ref: "text=Email", text: "user@example.com" }     effect.verified must be true
+2. tapir_fill { ref: "text=Password", text: "secret" }
+3. tapir_tap { ref: "text=Sign in" }                              a disabled button fails "not enabled"
+4. tapir_wait_for { text: "Welcome back", timeoutMs: 8000 }       the text the sign-in result adds; the in-flight count alone does not prove the UI updated
+5. tapir_snap { interactiveOnly: true }                           an error label, a banner, or the next screen
 ```
 
-`fill` replaces the content; to append, read the value and fill the whole string. `magicFormField` names the form key on a Magic app, which maps the field to its validation rule and API field. When `effect.target.matchKind` is `nearest`, the ref overlapped no field and a neighbour was written: check `target.label`. With all refs known up front, steps 2 to 4 fit in one `tapir_run`.
+`fill` replaces the content; to append, read the value and fill the whole string. When a label is unknown or several controls share it, list them with `tapir_observe { roles: "textbox,button" }` and act on the `q<N>` handles; its `magicFormField` names the form key on a Magic app, which maps the field to its validation rule and API field. When `effect.target.matchKind` is `nearest`, the ref overlapped no field and a neighbour was written: check `target.label`. Steps 1 to 3 need no snapshot between them, so they fit in one `tapir_run`.
 
 ## Reach a control below the fold
 
 ```text
-1. tapir_find { text: "Delete account" }       { ref: "q5", matched: true }
-2. tapir_scroll { ref: "q5", intoView: true }  Scrollable.ensureVisible
-3. tapir_tap { ref: "q5" }
+1. tapir_tap { ref: "text=Delete account" }                      the gate scrolls it into view
+2. tapir_scroll { ref: "text=Delete account", intoView: true }   only for a nested or horizontal list; then tap again
 ```
 
-The gate already scrolls a target into view under one `Scrollable`, so step 2 matters for nested or horizontal lists. A row Flutter has not built yet has no node: scroll the list by a delta first (`tapir_scroll { ref: "<a visible row>", dy: 600 }`), then find. `matched: false` means nothing in the live tree matches: a collapsed section, an unselected tab, data still loading.
+The gate already scrolls a target into view under one `Scrollable`, so step 2 matters for nested or horizontal lists. A row Flutter has not built yet has no node: scroll the list by a delta first (`tapir_scroll { ref: "<a visible row>", dy: 600 }`), then tap. `not_found` means nothing in the live tree matches: a collapsed section, an unselected tab, data still loading.
 
 ## Open, fill and close a modal
 
 ```text
-1. tapir_tap { ref: "q1" }                          the trigger
-2. tapir_wait_for { text: "Confirm action" }        the dialog title
-3. tapir_observe { roles: "textbox,button", limit: 20 }
-4. tapir_fill { ref: "q2", text: "no longer needed" }
-5. tapir_tap { ref: "q3" }                          Confirm
-6. tapir_wait_for { textGone: "Confirm action" }    matched: false means validation kept it open
-7. tapir_snap { interactiveOnly: true }
+1. tapir_tap { ref: "text=Archive" }                              the trigger
+2. tapir_wait_for { text: "Confirm action" }                      the dialog title
+3. tapir_fill { ref: "text=Reason", text: "no longer needed" }
+4. tapir_tap { ref: "text=Confirm" }
+5. tapir_wait_for { textGone: "Confirm action" }                  matched: false means validation kept it open
+6. tapir_snap { interactiveOnly: true }
 ```
 
 When the dialog stays, snap inside it for the inline error. `tapir_reset_overlays` clears whatever is left (pops popup routes, presses Escape, taps a Cancel-style button); use it as the fallback, since the dialog's own Cancel keeps the app's state consistent.
@@ -108,8 +104,8 @@ The exception buffer is cumulative; without `clear` (or a `since` pinned before 
 ## Before and after a change
 
 ```text
-1. tapir_snap                                  an unfiltered snap records the baseline
-2. tapir_tap { ref: "e7", snapshot: "diff" }   only the changed lines, with a (K of N lines changed) footer
+1. tapir_snap                                         an unfiltered snap records the baseline
+2. tapir_tap { ref: "text=Save", snapshot: "diff" }   only the changed lines, with a (K of N lines changed) footer
 ```
 
 For a visual check, `tapir_screenshot { ref: "e7", format: "png" }` before and after keeps the image to the component.
@@ -123,6 +119,7 @@ For a visual check, `tapir_screenshot { ref: "e7", format: "png" }` before and a
 | `not stable (rect changed by Xpx)` | Wait for the animation (`tapir_wait_for { textGone: ... }`), retry; an endless animation takes `checkStable: false` |
 | `not enabled` | Change the state that disables it; a retry fails the same way |
 | `Query handle ref=qN is stale` | Find or observe again with broader predicates |
+| A selector is `refused` (several matches) or `not_found` | Snapshot and take the ref, or use a unique `key=` |
 | A success with `effect.changed: false` | No measured field of the target changed (label, value, enabled, checked, route name). With `routeChanged: true` a dialog, sheet, menu or page moved on the root navigator or the one holding the target, so snap. Without it the tap may still have acted: a route on a different nested navigator or an unmeasured property is not detected. Take a `tapir:snap` (or `tapir:get_routes`) and check `checks`, `tapPointOutsideOwner`, `warnings` before retrying the tap |
 | `warnings` present | Frames are off; follow its `hint` (web: CDP `Page.bringToFront`), then retry |
 

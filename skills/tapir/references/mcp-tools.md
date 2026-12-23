@@ -22,6 +22,8 @@ Every `tapir_*` tool `TapirDowelProvider.mcpTools()` registers: parameters, retu
 
 The MCP server is dowel's (`./bin/dowel mcp:serve` or `dart run tapir mcp:serve`, client key `dowel`). Most tools call an `ext.tapir.*` extension inside the app isolate. `tapir_run`, `tapir_hot_reload_and_snap`, `tapir_perf_run`, `tapir_perf_compare`, `tapir_perf_trace`, `tapir_resize_viewport` and `tapir_device_profile` run a `dowel:tapir:*` command in the server's process instead.
 
+Every `ref` below (and `startRef` / `endRef` of `tapir_drag`) also takes `text=<label>` or `key=<value>`, so a known control needs no snapshot; no match or an ambiguous one is refused and nothing is acted on. See "Selectors in place of a ref" in `actionability-and-refs.md`.
+
 Every schema is closed (`additionalProperties: false`): an argument a tool does not list is refused with `Additional property "..." is not allowed`. A few knobs exist only on the CLI or for the perf runner (`tapir:resize_viewport --hold`, screenshot `geometry`, coordinate taps); do not send them over MCP.
 
 An error is a JSON string with the human message and a machine envelope:
@@ -76,7 +78,7 @@ Returns `{ candidates: [{ ref, role, label, value, bounds, isEnabled, isVisible,
 
 | Param | Type | Default | Note |
 |:---|:---|:---|:---|
-| `ref` | string | whole viewport | Capture only this widget (`e<N>` or `q<N>`) |
+| `ref` | string | whole viewport | Capture only this widget (`e<N>`, `q<N>` or a selector) |
 | `rect` | string | ref bounds | `"x,y,w,h"` relative to the ref; without `ref` it is an error |
 | `format` | string | `jpeg` | `jpeg` or `png` |
 | `quality` | integer | 70 | JPEG quality |

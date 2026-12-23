@@ -485,6 +485,35 @@ void main() {
       expect(required, contains('ref'));
     });
 
+    test('every ref parameter names both selector forms and the refusal', () {
+      final refs = <String, String>{};
+      for (final tool in tools) {
+        final properties =
+            tool.inputSchema['properties'] as Map<String, dynamic>;
+        for (final name in <String>['ref', 'startRef', 'endRef']) {
+          final property = properties[name] as Map<String, dynamic>?;
+          if (property == null) continue;
+          refs['${tool.name}.$name'] = property['description'] as String;
+        }
+        // One `ref` parameter carries the selectors; no new one.
+        expect(properties.keys, isNot(contains('find')), reason: tool.name);
+        expect(properties.keys, isNot(contains('findKey')), reason: tool.name);
+      }
+
+      expect(refs, isNotEmpty);
+      for (final entry in refs.entries) {
+        expect(
+          entry.value,
+          allOf(
+            contains('text=<label>'),
+            contains('key=<value>'),
+            contains('refused'),
+          ),
+          reason: entry.key,
+        );
+      }
+    });
+
     test('tapir_drag declares startRef and endRef as required', () {
       final drag = tools.firstWhere((t) => t.name == 'tapir_drag');
       final required = drag.inputSchema['required'] as List<dynamic>;
@@ -672,7 +701,7 @@ void main() {
       final scroll = tools.firstWhere((t) => t.name == 'tapir_scroll');
 
       // ext_scroll.dart falls back to the first Scrollable when no ref is
-      // given; tapir:scroll (the CLI) is the one that insists on --ref.
+      // given; tapir:scroll (the CLI) is the one that insists on a target.
       expect(scroll.inputSchema['required'], isNull);
     });
 

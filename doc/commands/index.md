@@ -40,7 +40,9 @@ Deep-dive pages exist for the commands whose flag surface, return shape, or comp
 <a name="snapshot-and-screenshot"></a>
 ## Snapshot and screenshot
 
-The two foundational read commands. `tapir:snap` walks the Semantics tree and emits YAML with `[ref=eN]` tokens that every subsequent action command consumes. `tapir:screenshot` captures a frame of the running app and writes it to a file.
+The two foundational read commands. `tapir:snap` walks the Semantics tree and emits YAML with `[ref=eN]` tokens that an action command can consume. `tapir:screenshot` captures a frame of the running app and writes it to a file.
+
+A command that acts on a widget takes its target as exactly one of `--find=<label>`, `--find-key=<key>` or `--ref=<eN|qN>`; `tapir:screenshot` takes the same three to capture one widget, and `tapir:drag` passes a token or a `text=` / `key=` selector through `--fromRef` and `--toRef`. A label or a key needs no snapshot first; see [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter) for how a selector matches.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
@@ -50,14 +52,14 @@ The two foundational read commands. `tapir:snap` walks the Semantics tree and em
 <a name="gestures"></a>
 ## Gestures
 
-Pointer-driven actions that synthesise touch, mouse, or pen events at a widget located by ref token. `tapir:tap`, `tapir:hover` and `tapir:drag` route through the actionability gate (see [Reference: Actionability gate](../reference/actionability-gate.md)) before the event leaves the VM. `tapir:scroll` skips the gate on purpose: it acts on the parent scrollable, so it can bring an off-viewport target into view (see [Intentional gate skips](../reference/actionability-gate.md#intentional-gate-skips)).
+Pointer-driven actions that synthesise touch, mouse, or pen events at a widget located by ref token or selector. `tapir:tap`, `tapir:hover` and `tapir:drag` route through the actionability gate (see [Reference: Actionability gate](../reference/actionability-gate.md)) before the event leaves the VM. `tapir:scroll` skips the gate on purpose: it acts on the parent scrollable, so it can bring an off-viewport target into view (see [Intentional gate skips](../reference/actionability-gate.md#intentional-gate-skips)).
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:tap`](tapir-tap.md) | Tap a widget by ref token (from prior tapir:snap). | connected | ext.tapir.tap |
-| `tapir:hover` | Hover the pointer over a widget by ref token (from prior tapir:snap). | connected | ext.tapir.hover |
-| `tapir:drag` | Drag from one widget to another using ref tokens from a prior tapir:snap. | connected | ext.tapir.drag |
-| `tapir:scroll` | Scroll inside a scrollable widget by ref token from a prior tapir:snap. | connected | ext.tapir.scroll |
+| [`tapir:tap`](tapir-tap.md) | Tap a widget. | connected | ext.tapir.tap |
+| `tapir:hover` | Hover the pointer over a widget. | connected | ext.tapir.hover |
+| `tapir:drag` | Drag from one widget to another; `--fromRef` and `--toRef` take a ref token or a selector. | connected | ext.tapir.drag |
+| `tapir:scroll` | Scroll the scrollable around the target widget. | connected | ext.tapir.scroll |
 
 <a name="inputs"></a>
 ## Inputs
@@ -66,12 +68,12 @@ Keyboard-shaped actions. `tapir:type` emits a character sequence; `tapir:press_k
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:type` | Type text into a focused widget by ref token. | connected | ext.tapir.type |
-| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field by ref in one call (retries once on a stale handle). | connected | ext.tapir.fill |
+| `tapir:type` | Type text into a text field. | connected | ext.tapir.type |
+| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field in one call (retries once on a stale handle). | connected | ext.tapir.fill |
 | `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. The window need not be in front: parked focus is given back first. The summary adds what the press met when that is worth knowing: `Pressed Enter (gave focus back to "Email")`, `Pressed F5 (no widget consumed the key; it went to "Email")`. The exit code stays 0, since a shortcut can act without consuming the key. | connected | ext.tapir.press_key |
-| `tapir:clear` | Empty the text content of the focused widget by ref. | connected | ext.tapir.clear |
-| `tapir:select_option` | Select an option in a DropdownButton by ref token (calls its `onChanged`). | connected | ext.tapir.select_option |
-| `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio by ref, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
+| `tapir:clear` | Empty the text content of a text field. | connected | ext.tapir.clear |
+| `tapir:select_option` | Select an option in a DropdownButton (calls its `onChanged`). | connected | ext.tapir.select_option |
+| `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
 | `tapir:wait_for` | Wait for a text, text-gone, or expression condition in the running app. | connected | ext.tapir.wait_for |
 | `tapir:wait_for_network_idle` | Wait until the running app reports zero in-flight HTTP requests for a contiguous idleMs window. | connected | ext.tapir.wait_for_network_idle |
 
@@ -133,18 +135,18 @@ Pointer gestures that go beyond the primary tap. All three route through the act
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:double_click` | Fire a double-click at the widget identified by a snapshot ref. | connected | ext.tapir.double_click |
-| `tapir:triple_click` | Fire three primary clicks (~100ms apart) at the widget identified by --ref. | connected | ext.tapir.triple_click |
-| `tapir:right_click` | Fire a right (secondary mouse button) click at the widget identified by --ref. | connected | ext.tapir.right_click |
+| `tapir:double_click` | Fire a double-click at the target widget. | connected | ext.tapir.double_click |
+| `tapir:triple_click` | Fire three primary clicks (~100ms apart) at the target widget. | connected | ext.tapir.triple_click |
+| `tapir:right_click` | Fire a right (secondary mouse button) click at the target widget. | connected | ext.tapir.right_click |
 
 <a name="focus-and-blur"></a>
 ## Focus and blur
 
-Keyboard-focus shaping. `tapir:focus` requests focus on a ref; `tapir:blur` releases the currently focused widget.
+Keyboard-focus shaping. `tapir:focus` requests focus on the target widget; `tapir:blur` releases the currently focused widget.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:focus` | Request keyboard focus on the widget identified by --ref. | connected | ext.tapir.focus |
+| `tapir:focus` | Request keyboard focus on the target widget. | connected | ext.tapir.focus |
 | `tapir:blur` | Remove keyboard focus from the currently-focused widget. | connected | ext.tapir.blur |
 
 <a name="console-and-exceptions"></a>

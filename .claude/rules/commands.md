@@ -11,7 +11,7 @@ paths:
 
 ## Shape
 
-One file per command, `lib/src/commands/tapir_<verb>_command.dart`, extending `DowelCommand`. Read `tapir_tap_command.dart` for the shape. Options come from `ctx.input.option(...)`, output goes through `ctx.output` (`success`, `warning`, `error` for stderr, `writeln`), and the extension is called with `ctx.callExtension<Map<String, dynamic>>('ext.tapir.<verb>', params)`. Option names equal the extension's param keys; the command does not translate them.
+One file per command, `lib/src/commands/tapir_<verb>_command.dart`, extending `DowelCommand`. Read `tapir_tap_command.dart` for the shape. Options come from `ctx.input.option(...)`, output goes through `ctx.output` (`success`, `warning`, `error` for stderr, `writeln`), and the extension is called with `ctx.callExtension<Map<String, dynamic>>('ext.tapir.<verb>', params)`. Option names equal the extension's param keys; the command does not translate them, with one exception: `--find` and `--find-key` become `ref` (`text=<label>`, `key=<value>`) in `ref_option.dart`.
 
 ## Boot
 
@@ -23,7 +23,7 @@ An MCP tool routes through `dowel:tapir:*` instead of an `ext.tapir.*` call when
 
 ## Conventions
 
-- Targeting a widget takes `--ref=<eN|qN>`. Waiting commands take `--timeoutMs`. `tapir:screenshot` infers png or jpeg from `--output` unless `--format` is given.
+- Targeting a widget takes `--ref=<eN|qN>`, `--find=<label>` or `--find-key=<key>`: declare them with `addRefOptions` and read them with `requireRefOption` (`readRefOption` when the target is optional), never with `mandatory: true`, which `--find` could not satisfy. Waiting commands take `--timeoutMs`. `tapir:screenshot` infers png or jpeg from `--output` unless `--format` is given.
 - `--json` (`addJsonFlag`, `wantsJson`, `emitEnvelope` in `json_output.dart`) prints the full envelope; without it, a summary command prints one honest line. The summary reads the verdict, not just the dispatch: `effect.verified`, `navigated`, `popped`, `effect.changed`. Warnings go to stderr, the payload to stdout.
 - Exit codes: 0 success, the verb's own code on a refusal, 1 for bad input, 3 when the call throws (dowel's dispatcher maps any throw to it), 75 (`DowelCommand.exitTryAgain`) when `ext.tapir.*` is not registered yet.
 - Call the extension through `callExtensionVisible` (`web_visibility.dart`) and finish with `reportFrameWarning`, so a hidden web tab is recovered over CDP. Read-only verbs pass `retry: true`; a verb that acts is never repeated.

@@ -4,16 +4,17 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 import 'web_visibility.dart';
 
-/// `dowel tapir:tap --ref=<eN>` — synthesize a tap on the element.
+/// `dowel tapir:tap --ref=<eN>` (or `--find=<label>`, `--find-key=<key>`):
+/// synthesize a tap on the element.
 class TapirTapCommand extends DowelCommand {
   @override
   String get name => 'tapir:tap';
 
   @override
-  String get description =>
-      'Tap a widget by ref token (from prior tapir:snap).';
+  String get description => 'Tap a widget named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -21,11 +22,7 @@ class TapirTapCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Snapshot ref token (e.g. e1).',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Snapshot ref token (e.g. e1).');
     parser.addFlag(
       'includeSnapshot',
       help: 'Embed the post-tap snapshot YAML in the response.',
@@ -70,13 +67,8 @@ class TapirTapCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error(
-        'Missing --ref=<eN>. Run tapir:snap first to obtain refs.',
-      );
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final snapshotMode = ctx.input.option('snapshot') as String?;
     final includeSnapshot =
         snapshotMode == null &&

@@ -52,6 +52,11 @@ import 'commands/tapir_wait_for_network_idle_command.dart';
 // theirs, and `tapir:resize_viewport --hold` keeps a CDP session an MCP call cannot hold.
 // None of them is part of the MCP surface.
 
+/// The selector forms every `ref` parameter also takes, and their refusal.
+const String _kRefSelectors =
+    'Or `text=<label>` / `key=<value>`, which need no snapshot; no match, or '
+    'an ambiguous one, is refused.';
+
 /// `snapshot`: the post-action snapshot mode, overriding `includeSnapshot`.
 const Map<String, dynamic> _kSnapshotProperty = <String, dynamic>{
   'type': 'string',
@@ -192,10 +197,10 @@ class TapirDowelProvider extends DowelServiceProvider {
           '\n'
           'Walks the app\'s Semantics tree from the root, emits one '
           'YAML node per widget with role / label / actions / bounds, '
-          'and assigns each node a stable `eN` ref. Every action tool '
-          '(tapir_tap, tapir_hover, tapir_drag, tapir_type) takes one of '
-          'these refs to identify its target. Call this FIRST, then '
-          'pass the returned ref tokens to subsequent action calls.\n'
+          'and assigns each node a stable `eN` ref. Action tools take one '
+          'of these refs, or a `text=<label>` / `key=<value>` selector: '
+          'snapshot to discover what is on screen, not before every '
+          'action.\n'
           '\n'
           'Nodes inside a currently-overflowing render ancestor carry '
           'an additive `overflow: true` sub-line (live '
@@ -211,9 +216,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           'tapir_exceptions for the full message + stack.\n'
           '\n'
           'Usage:\n'
-          '- Call before any tapir_* action tool; refs become stale '
-          'after navigation, modal open/close, or significant widget '
-          'tree rebuild.\n'
+          '- Refs become stale after navigation, modal open/close, or '
+          'significant widget tree rebuild.\n'
           '- Pass `depth: <n>` to limit tree traversal depth (default '
           'unlimited). Useful when the tree is huge and you only need '
           'the visible region.\n'
@@ -293,8 +297,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           'TextField widgets the tap also requests keyboard focus.\n'
           '\n'
           'Usage:\n'
-          '- Call tapir_snap first to get a ref token; the ref string '
-          'has shape `e<N>`.\n'
+          '- Name a known target by selector; use tapir_snap to discover '
+          'refs.\n'
           '- Returns the ref of the tapped widget on success; errors '
           'when the ref is unknown or stale (re-snap to refresh).\n'
           '- For drag use tapir_drag; for typing use tapir_type after '
@@ -327,7 +331,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Widget ref token from a prior tapir_snap '
-                'call. Shape: `e<N>` (e.g. `e5`, `e23`).',
+                'call. Shape: `e<N>` (e.g. `e5`, `e23`). $_kRefSelectors',
           },
           'snapshot': <String, dynamic>{
             'type': 'string',
@@ -398,7 +402,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           '- No required params; defaults to the whole viewport as JPEG '
           'at quality 70.\n'
           '- Pass `format: "png"` for a lossless (larger) payload.\n'
-          '- Pass `ref` (an e<N> from tapir_snap or a q<N> from tapir_find) '
+          '- Pass `ref` (an e<N>, a q<N> or a `text=` / `key=` selector) '
           'to capture ONLY that widget. This is the cheap way to look at '
           'one component: a full-screen capture of a tall page costs far '
           'more tokens and buries the thing you are checking.\n'
@@ -426,7 +430,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'description':
                 'Capture only this widget. An `e<N>` token '
                 'from tapir_snap or a `q<N>` handle from tapir_find. Omit '
-                'to capture the whole viewport.',
+                'to capture the whole viewport. $_kRefSelectors',
           },
           'rect': <String, dynamic>{
             'type': 'string',
@@ -459,7 +463,6 @@ class TapirDowelProvider extends DowelServiceProvider {
           'Usage:\n'
           '- Use to reveal tooltips, dropdown previews, or hover-'
           'state widgets before tapir_tap.\n'
-          '- Call tapir_snap first to get a ref token.\n'
           '- No-op on touch-only devices (Android, iOS).',
       inputSchema: <String, dynamic>{
         'type': 'object',
@@ -468,7 +471,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Widget ref token from a prior tapir_snap '
-                'call. Shape: `e<N>`.',
+                'call. Shape: `e<N>`. $_kRefSelectors',
           },
           'snapshot': _kSnapshotProperty,
           'includeSnapshot': _kIncludeSnapshotProperty,
@@ -494,8 +497,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'pulls, swipe-to-dismiss gestures.\n'
           '\n'
           'Usage:\n'
-          '- Both refs come from tapir_snap; widget positions are '
-          'frozen at snap time.\n'
+          '- Each end is a ref token or a selector.\n'
           '- For pure-direction swipes without a target widget, use '
           'tapir_scroll (when available) or wrap a region in tapir_snap '
           'and use a phantom endRef.',
@@ -506,13 +508,13 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Source widget ref token (`e<N>`). The '
-                'drag begins at this widget\'s center.',
+                'drag begins at this widget\'s center. $_kRefSelectors',
           },
           'endRef': <String, dynamic>{
             'type': 'string',
             'description':
                 'Target widget ref token (`e<N>`). The '
-                'drag ends at this widget\'s center.',
+                'drag ends at this widget\'s center. $_kRefSelectors',
           },
           'snapshot': _kSnapshotProperty,
           'includeSnapshot': _kIncludeSnapshotProperty,
@@ -550,7 +552,8 @@ class TapirDowelProvider extends DowelServiceProvider {
         'properties': <String, dynamic>{
           'ref': <String, dynamic>{
             'type': 'string',
-            'description': 'TextField widget ref token (`e<N>`).',
+            'description':
+                'TextField widget ref token (`e<N>`). $_kRefSelectors',
           },
           'text': <String, dynamic>{
             'type': 'string',
@@ -611,7 +614,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'description':
                 'Widget ref token (`e<N>`) inside the '
                 'target Scrollable. The extension walks up to the '
-                'nearest ancestor Scrollable.',
+                'nearest ancestor Scrollable. $_kRefSelectors',
           },
           'direction': <String, dynamic>{
             'type': 'string',
@@ -648,7 +651,7 @@ class TapirDowelProvider extends DowelServiceProvider {
         },
         // No `required`: with no ref the handler scrolls the first
         // Scrollable it finds. tapir:scroll, the CLI, is the one that
-        // insists on --ref.
+        // insists on a target.
         'additionalProperties': false,
       },
       extensionMethod: 'ext.tapir.scroll',
@@ -946,8 +949,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'pair (which would otherwise be needed to pick the item).\n'
           '\n'
           'Usage:\n'
-          '- Pass `ref` of the dropdown widget from a prior '
-          'tapir_snap.\n'
+          '- Pass `ref` of the dropdown widget.\n'
           '- Pass `value` matching the option text or the underlying '
           'value (the handler tries label match first, then '
           '`toString()` of the underlying value).\n'
@@ -962,7 +964,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Dropdown widget ref token (`e<N>`) from '
-                'a prior tapir_snap.',
+                'a prior tapir_snap. $_kRefSelectors',
           },
           'value': <String, dynamic>{
             'type': 'string',
@@ -1360,8 +1362,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'second tap completes.\n'
           '\n'
           'Usage:\n'
-          '- Call tapir_snap first to get a ref token; the ref string '
-          'has shape `e<N>` or `q<N>`.\n'
+          '- `ref` is an `e<N>`, a `q<N>` or a selector.\n'
           '- For single tap use tapir_tap; for drag use tapir_drag.\n'
           '- Returns the ref of the clicked widget on success; errors '
           'when the ref is unknown, stale, or the widget fails the '
@@ -1375,7 +1376,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Widget ref token from a prior tapir_snap '
-                'call. Shape: `e<N>` (e.g. `e5`, `e23`).',
+                'call. Shape: `e<N>` (e.g. `e5`, `e23`). $_kRefSelectors',
           },
           'snapshot': _kSnapshotProperty,
           'includeSnapshot': _kIncludeSnapshotProperty,
@@ -1407,7 +1408,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'at.\n'
           '\n'
           'Usage:\n'
-          '- Call tapir_snap first to get a ref token for the control.\n'
+          '- `ref` names the control, by token or selector.\n'
           '- Pass `value: "true"` to check or `value: "false"` to uncheck.\n'
           '- Returns `{ref, previousValue, value, toggled, effect}`: '
           '`toggled` says whether a tap was issued, `previousValue` is null '
@@ -1429,7 +1430,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Checkbox or Switch widget ref token (`e<N>`) '
-                'from a prior tapir_snap.',
+                'from a prior tapir_snap. $_kRefSelectors',
           },
           'value': <String, dynamic>{
             'type': 'string',
@@ -1611,14 +1612,14 @@ class TapirDowelProvider extends DowelServiceProvider {
           'element to find the nearest Focus ancestor and calls '
           'requestFocus(). Returns `{ref, focused: true}`.\n\n'
           'Usage:\n'
-          '- `ref` (required): widget ref token from a prior tapir_snap.\n'
+          '- `ref` (required): widget ref token or selector.\n'
           '- `includeSnapshot` (default false): embed post-focus snapshot.',
       inputSchema: <String, dynamic>{
         'type': 'object',
         'properties': <String, dynamic>{
           'ref': <String, dynamic>{
             'type': 'string',
-            'description': 'Widget ref token (e.g. "e5").',
+            'description': 'Widget ref token (e.g. "e5"). $_kRefSelectors',
           },
           'includeSnapshot': <String, dynamic>{
             'type': 'boolean',
@@ -1661,15 +1662,16 @@ class TapirDowelProvider extends DowelServiceProvider {
           'element to find an EditableText descendant, extracts its '
           'controller, calls clear(). Returns `{ref, text: ""}`.\n\n'
           'Usage:\n'
-          '- `ref` (required): widget ref of a TextField / TextFormField '
-          '/ EditableText.\n'
+          '- `ref` (required): token or selector of a TextField / '
+          'TextFormField / EditableText.\n'
           '- `includeSnapshot` (default false): embed post-clear snapshot.',
       inputSchema: <String, dynamic>{
         'type': 'object',
         'properties': <String, dynamic>{
           'ref': <String, dynamic>{
             'type': 'string',
-            'description': 'Widget ref of the text field (e.g. "e5").',
+            'description':
+                'Widget ref of the text field (e.g. "e5"). $_kRefSelectors',
           },
           'includeSnapshot': <String, dynamic>{
             'type': 'boolean',
@@ -1691,7 +1693,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'before injecting the PointerDownEvent + 50ms hold + '
           'PointerUpEvent (mouse kind, kSecondaryButton).\n\n'
           'Usage:\n'
-          '- `ref` (required): widget ref token.\n'
+          '- `ref` (required): widget ref token or selector.\n'
           '- `includeSnapshot` (default true): embed post-action snapshot.\n'
           '- `checkStable`/`checkReceivesEvents` (both default true): '
           'gate opt-outs.',
@@ -1700,7 +1702,7 @@ class TapirDowelProvider extends DowelServiceProvider {
         'properties': <String, dynamic>{
           'ref': <String, dynamic>{
             'type': 'string',
-            'description': 'Widget ref token (e.g. "e5").',
+            'description': 'Widget ref token (e.g. "e5"). $_kRefSelectors',
           },
           'includeSnapshot': <String, dynamic>{
             'type': 'boolean',
@@ -1733,7 +1735,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'the six-step actionability gate once before the first tap; '
           'subsequent taps assume the target is still actionable.\n\n'
           'Usage:\n'
-          '- `ref` (required): widget ref token.\n'
+          '- `ref` (required): widget ref token or selector.\n'
           '- `includeSnapshot` (default true): embed post-action snapshot.\n'
           '- `checkStable`/`checkReceivesEvents` (both default true): '
           'gate opt-outs.',
@@ -1742,7 +1744,7 @@ class TapirDowelProvider extends DowelServiceProvider {
         'properties': <String, dynamic>{
           'ref': <String, dynamic>{
             'type': 'string',
-            'description': 'Widget ref token (e.g. "e5").',
+            'description': 'Widget ref token (e.g. "e5"). $_kRefSelectors',
           },
           'includeSnapshot': <String, dynamic>{
             'type': 'boolean',
@@ -1955,13 +1957,12 @@ class TapirDowelProvider extends DowelServiceProvider {
           'agent otherwise re-discovers. Composes the gated focus, clear, '
           'and type handlers (so the actionability gate, IME focus, and '
           '`onChanged`/validator firing all run) and retries the whole '
-          'sequence once when the ref goes stale mid-fill. Use after a '
-          'tapir_snap (or tapir_find for a re-resolvable q-handle) to enter '
-          'text without three separate round-trips.\n'
+          'sequence once when the ref goes stale mid-fill. Enters text '
+          'without three separate round-trips.\n'
           '\n'
           'Usage:\n'
-          '- Pass `ref` of the target TextField (`e<N>` or `q<N>`) and '
-          '`text` to set. Pass `text: ""` to clear the field.\n'
+          '- Pass `ref` of the target TextField (`text=<label>`, `e<N>` or '
+          '`q<N>`) and `text` to set. Pass `text: ""` to clear the field.\n'
           '- Prefer a q-handle (tapir_find) when the field may rebuild '
           'between snapshot and fill; the stale-retry then re-resolves '
           'cleanly on the second pass.\n'
@@ -1979,7 +1980,7 @@ class TapirDowelProvider extends DowelServiceProvider {
             'type': 'string',
             'description':
                 'Text-field ref token (`e<N>` or `q<N>`) from '
-                'a prior tapir_snap / tapir_find.',
+                'a prior tapir_snap / tapir_find. $_kRefSelectors',
           },
           'text': <String, dynamic>{
             'type': 'string',
@@ -2386,8 +2387,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           'perf_campaign, perf_compare); a step that ends the app '
           '(close_app, perf_run) must come last.\n'
           '- Refs minted by a snap inside the batch are not known before '
-          'the call; end the batch with snap and read them from the '
-          'output.',
+          'the call: target by `--find=<label>` or `--find-key=<key>`, or '
+          'end the batch with snap and read them from the output.',
       inputSchema: <String, dynamic>{
         'type': 'object',
         'properties': <String, dynamic>{

@@ -2,7 +2,7 @@
 
 Capture the Semantics tree of the running Flutter app as YAML, tagging every interactive node with a `[ref=eN]` token.
 
-`tapir:snap` is the foundational read command: every action command (`tapir:tap`, `tapir:type`, `tapir:drag`, etc.) consumes one of its `eN` refs to locate the target widget.
+`tapir:snap` is the foundational read command: every action command (`tapir:tap`, `tapir:type`, `tapir:drag`, etc.) takes one of its `eN` refs. A control whose label or key you already know needs no snapshot: name it with `--find` or `--find-key`.
 
 The `eN` namespace belongs to snapshots: a snapshot reuses the token of a Semantics node it has seen before and mints new tokens for the rest, and a token outlives its widget (an `eN` whose element left the tree is relocated by label when the count still matches, otherwise it fails as `defunct`). For long-lived handles that survive rebuilds, use `tapir:find` (which mints `qN` tokens) or `tapir:observe`.
 

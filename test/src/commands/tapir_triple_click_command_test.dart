@@ -64,6 +64,15 @@ void main() {
       expect(ctx.lastParams, containsPair('checkReceivesEvents', 'true'));
     });
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Save'}),
+        output: BufferedOutput(),
+      );
+      await TapirTripleClickCommand().handle(ctx);
+      expect(ctx.lastParams, containsPair('ref', 'text=Save'));
+    });
+
     test('handle returns exit=1 with error when --ref is missing', () async {
       final output = BufferedOutput();
       final ctx = _StubContext(input: MapInput(const {}), output: output);

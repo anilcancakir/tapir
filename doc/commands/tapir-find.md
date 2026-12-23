@@ -4,6 +4,8 @@ Mint a re-resolvable `q<N>` handle backed by one or more predicates (text, seman
 
 The command mirrors Playwright's Locator semantics: every action call against a `qN` handle re-walks the live Semantics tree on each invocation, so the handle survives intermediate widget rebuilds without going stale.
 
+A single action on a known control needs no handle: `tapir:tap --find=<label>` or `--find-key=<key>` matches and acts in one call. Mint a handle when several calls share one target, or when you need the match count first.
+
 `qN` and `eN` token spaces are disjoint. A handle minted by `tapir:find` is always `qN`; a handle harvested from `tapir:snap` is always `eN`. The dispatcher distinguishes by prefix, but action commands accept either shape via `--ref=`.
 
 - [Synopsis](#synopsis)

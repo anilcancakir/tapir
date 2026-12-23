@@ -6,7 +6,7 @@ On web targets where dowel was started with `--cdp-port`, the command routes thr
 
 JPEG is the default for size: a typical Flutter web screen renders in ~30 KB at quality 70. Switch to PNG when the agent needs lossless pixels for a diff comparison.
 
-> **Scope:** `tapir:screenshot` captures the whole viewport, or one widget with `--ref` (and `--rect`). The CDP fallback applies to the CLI command only; the `tapir_screenshot` MCP tool dispatches `ext.tapir.screenshot` in-isolate and can still time out on web, so prefer the CLI for web screenshots.
+> **Scope:** `tapir:screenshot` captures the whole viewport, or one widget with `--ref`, `--find` or `--find-key` (and `--rect`). The CDP fallback applies to the CLI command only; the `tapir_screenshot` MCP tool dispatches `ext.tapir.screenshot` in-isolate and can still time out on web, so prefer the CLI for web screenshots.
 
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)
@@ -23,7 +23,7 @@ JPEG is the default for size: a typical Flutter web screen renders in ~30 KB at 
 dart run tapir tapir:screenshot --output=<path>
                                           [--format=jpeg|png]
                                           [--quality=<1-100>]
-                                          [--ref=<eN|qN>]
+                                          [--find=<label> | --find-key=<key> | --ref=<eN|qN>]
                                           [--rect=<x,y,w,h>]
                                           [--strict]
 ```
@@ -41,10 +41,12 @@ dart run tapir tapir:screenshot --output=<path>
 | `--format` | none | enum | inferred from `--output`, else `jpeg` | no | One of `jpeg`, `png`. Constrained by `allowed: ['jpeg', 'png']` so any other value errors out at parse time. See [Format and quality](#format-and-quality) for the inference. |
 | `--quality` | none | int (string-parsed) | `70` | no | JPEG quality, range 1-100. Ignored for PNG. Falls back to `70` when the value fails `int.tryParse`. |
 | `--ref` | none | string | (none) | no | Capture only this widget. An `e<N>` token from `tapir:snap` or a `q<N>` handle from `tapir:find`. Omit for the whole viewport. |
-| `--rect` | none | string `x,y,w,h` | (none) | no | Sub-rect in logical pixels, relative to the ref's top-left. Requires `--ref`. |
-| `--strict` | none | flag | `false` | no | Refuse to write the file when the app is not producing frames. CLI only; the `tapir_screenshot` MCP tool has no such knob. On a web (CDP) session it only covers `--ref` captures, because a full-viewport browser capture carries no frame signal. |
+| `--find` | none | string | (none) | no | Capture only the widget with exactly this label; sent as `ref: "text=<label>"`. See [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter). |
+| `--find-key` | none | string | (none) | no | Capture only the widget with this `Key`; sent as `ref: "key=<value>"`. |
+| `--rect` | none | string `x,y,w,h` | (none) | no | Sub-rect in logical pixels, relative to the widget's top-left. Requires `--ref`, `--find` or `--find-key`. |
+| `--strict` | none | flag | `false` | no | Refuse to write the file when the app is not producing frames. CLI only; the `tapir_screenshot` MCP tool has no such knob. On a web (CDP) session it only covers widget captures, because a full-viewport browser capture carries no frame signal. |
 
-The `--output` guard fires before the VM Service call; an empty or missing path returns exit code `1` with `Missing --output=<path>.`. `--rect` without `--ref` returns `1` as well, rather than quietly capturing the whole frame: a sub-rect is meaningless without the widget it is relative to, and an image that looks right but answers a different question is the failure this flag exists to remove.
+The `--output` guard fires before the VM Service call; an empty or missing path returns exit code `1` with `Missing --output=<path>.`. More than one of `--ref`, `--find` and `--find-key` returns `1`. `--rect` without any of them returns `1` as well, rather than quietly capturing the whole frame: a sub-rect is meaningless without the widget it is relative to, and an image that looks right but answers a different question is the failure this flag exists to remove.
 
 ---
 
@@ -56,7 +58,7 @@ The `--output` guard fires before the VM Service call; an empty or missing path 
 | Exit code | Meaning |
 |:-----------|:---------|
 | `0` | Screenshot captured and written. The command prints `Wrote <N> bytes (<K> KB, <format>) to <path>` where `<N>` is the size of the decoded image (useful for spotting empty buffers without inspecting the file). |
-| `1` | `--output` was missing or empty, or `--rect` was given without `--ref` (CLI-side guards); OR the VM Service handler returned a response without a `base64` field; OR `--strict` was given and the result carried the [frame warning](../reference/frame-production.md) (the file is not created or overwritten, and stderr names the refused path). |
+| `1` | `--output` was missing or empty, more than one target was given, or `--rect` was given without a target (CLI-side guards); OR the VM Service handler returned a response without a `base64` field; OR `--strict` was given and the result carried the [frame warning](../reference/frame-production.md) (the file is not created or overwritten, and stderr names the refused path). |
 
 **Success line (CLI side):**
 

@@ -180,6 +180,35 @@ void main() {
       expect(ctx.lastMethod, isNull);
     });
 
+    test('--find and --find-key reach the extension as selectors', () async {
+      for (final (Map<String, Object?> options, String ref) in [
+        ({'find': 'Sign in'}, 'text=Sign in'),
+        ({'find-key': 'save'}, 'key=save'),
+      ]) {
+        final ctx = _StubContext(
+          input: MapInput(options),
+          output: BufferedOutput(),
+        );
+
+        final exit = await TapirTapCommand().handle(ctx);
+
+        expect(exit, equals(0), reason: ref);
+        expect(ctx.lastParams, containsPair('ref', ref));
+      }
+    });
+
+    test('--find beside --find-key is refused without a call', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Save', 'find-key': 'save'}),
+        output: BufferedOutput(),
+      );
+
+      final exit = await TapirTapCommand().handle(ctx);
+
+      expect(exit, equals(1));
+      expect(ctx.lastMethod, isNull);
+    });
+
     test('--json prints the envelope instead of the summary', () async {
       final output = BufferedOutput();
       final ctx = _StubContext(

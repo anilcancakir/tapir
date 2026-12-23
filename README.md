@@ -82,9 +82,11 @@ Narrow a read with `--within=<eN>`, `--interactiveOnly` and `--grep=<regex>`; th
 ## Actions and the actionability gate
 
 ```bash
-dart run tapir tapir:tap --ref=e2 --snapshot=diff
-dart run tapir tapir:fill --ref=e1 --text="ada@example.com" --json
+dart run tapir tapir:fill --find=Email --text="ada@example.com" --json
+dart run tapir tapir:tap --find="Sign in" --snapshot=diff
 ```
+
+A verb that acts on one widget takes exactly one target: `--find=<label>`, `--find-key=<key>` or `--ref=<eN|qN>` (over MCP, `ref` takes `text=<label>` or `key=<value>`). A label or key needs no snapshot; see [the `ref` parameter](https://anilcancakir.com/tapir/docs/mcp/tool-reference#the-ref-parameter).
 
 Gestures (`tap`, `hover`, `drag`, `scroll`, `double_click`, `right_click`, `triple_click`) and text verbs (`type`, `clear`, `fill`, `press_key`) dispatch real pointer and key events into the widget tree. `tap`, `hover`, `drag`, the click variants, `type`, `fill` and `set_checkbox` (on the control it taps) first pass the gate (`clear`, `scroll`, `press_key` and `select_option` skip it), in a fixed order, and a refusal names the reason an agent can branch on:
 
@@ -126,7 +128,7 @@ dart run tapir tapir:device_profile --preset=pixel-8
 
 | Surface | Behaviour |
 |:---|:---|
-| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers `--ref` captures only) |
+| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref`, `--find` or `--find-key` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers widget captures only) |
 | Web screenshot | With `--cdp-port`, the CLI captures through CDP `Page.captureScreenshot`; the `tapir_screenshot` MCP tool stays in-isolate and can time out under CanvasKit, so prefer the CLI on web; a `--cdp-port` session cannot run `tapir_evaluate` (the `web-server` device has no evaluate) |
 | `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920` (viewport, DPR, touch, user agent); the emulation ends with the command, the window size stays. `tapir:resize_viewport --width --height` overrides the viewport until exit, or longer with `--hold` |
 | `tapir:hot_reload_and_snap` | Hot reload, then snapshot, screenshot and recent exceptions in one round trip |
@@ -135,7 +137,7 @@ dart run tapir tapir:device_profile --preset=pixel-8
 
 ```bash
 dart run tapir tapir:perf_begin --mode=attribution
-dart run tapir tapir:tap --ref=e7
+dart run tapir tapir:tap --find="Sign in"
 dart run tapir tapir:perf_end
 ```
 
@@ -164,7 +166,7 @@ The `tapir_*` tools ride on the `dowel` MCP server, so the client config key is 
 | Claude Desktop | `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`) |
 | Codex | `codex mcp add dowel ./bin/dowel mcp:serve` |
 
-Without tapir you hot reload, take a screenshot, drag the PNG into the chat, paste the widget source and ask why the button does nothing. With it the agent calls `tapir_snap`, then `tapir_tap` on `e7`: the gate checks the button, the tap lands and a fresh snap confirms it. A timing issue no longer needs a `Future.delayed` and a re-run to tell it from a bug, because the gate refuses with a reason that names the cause (`not stable`, `obscured by`, `off-viewport`).
+Without tapir you hot reload, take a screenshot, drag the PNG into the chat, paste the widget source and ask why the button does nothing. With it the agent calls `tapir_tap` with `ref: "text=Sign in"`: the gate checks the button, the tap lands and a snapshot confirms it. A timing issue no longer needs a `Future.delayed` and a re-run to tell it from a bug, because the gate refuses with a reason that names the cause (`not stable`, `obscured by`, `off-viewport`).
 
 ## For AI coding agents
 
@@ -172,7 +174,7 @@ Without tapir you hot reload, take a screenshot, drag the PNG into the chat, pas
 |:---|:---|
 | Install tapir only behind `if (!kReleaseMode)` | Anyone who reaches the VM Service of a build that carries tapir can drive the app |
 | Start the app with `dart run tapir start`, not `flutter run` | Every `tapir:*` command dials the session dowel records |
-| Snap again after a navigation or rebuild, or use a `q<N>` handle from `tapir:find` | `e<N>` refs are frozen to the snapshot that minted them |
+| Target a known control by label or key; after a navigation or rebuild, snap again for an `e<N>` or hold a `q<N>` handle from `tapir:find` | A selector is matched on every call, while `e<N>` refs are frozen to the snapshot that minted them |
 | Narrow a snapshot with `--within`, `--interactiveOnly` or `--grep` | A full tree costs context, and a sidebar that repeats page labels misleads an exact-label lookup |
 | Read `effect` (and `checks` when present) before trusting a green tick | A tick says the event left tapir, not that the widget took it |
 | Branch on the leading refusal substring, never on the trailing detail | The substrings and the gate order are a frozen contract; the detail is not |

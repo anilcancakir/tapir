@@ -12,7 +12,8 @@ class TapirDragCommand extends DowelCommand {
 
   @override
   String get description =>
-      'Drag from one widget to another using ref tokens from a prior tapir:snap.';
+      'Drag from one widget to another, each named by a ref token or a '
+      'text= / key= selector.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;

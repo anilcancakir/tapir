@@ -63,6 +63,36 @@ void main() {
       expect(ctx.lastMethod, isNull);
     });
 
+    test('--find names the field while --text stays the value', () async {
+      final parser = ArgParser();
+      TapirFillCommand().configure(parser);
+      final ctx = _StubContext(
+        input: ArgvInput.parse(parser, ['--find=Email', '--text=a@b.c']),
+        output: BufferedOutput(),
+      );
+
+      final exit = await TapirFillCommand().handle(ctx);
+
+      expect(exit, equals(0));
+      expect(ctx.lastMethod, equals('ext.tapir.fill'));
+      expect(ctx.lastParams, containsPair('ref', 'text=Email'));
+      expect(ctx.lastParams, containsPair('text', 'a@b.c'));
+    });
+
+    test('--ref beside --find is refused without a call', () async {
+      final output = BufferedOutput();
+      final ctx = _StubContext(
+        input: MapInput(const {'ref': 'e1', 'find': 'Save', 'text': 'x'}),
+        output: output,
+      );
+
+      final exit = await TapirFillCommand().handle(ctx);
+
+      expect(exit, equals(1));
+      expect(ctx.lastMethod, isNull);
+      expect(output.content, contains('--find-key'));
+    });
+
     group('.handle() outcome summary', () {
       test(
         'unverified effect prints what the field holds and exits 1',
