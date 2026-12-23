@@ -7,9 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tapir/src/extensions/ext_scroll.dart';
 import 'package:tapir/src/extensions/ext_snapshot.dart';
 import 'package:tapir/src/ref_registry.dart';
+import 'package:tapir/src/utils/error_envelope.dart';
 
 bool _isError(developer.ServiceExtensionResponse response) =>
     response.errorCode != null;
+
+ScrollableState _firstScrollable(WidgetTester tester) =>
+    tester.state(find.byType(Scrollable).first);
 
 // tapirScrollHandler success paths await WidgetsBinding.endOfFrame, which
 // hangs the flutter_test fake-clock harness even under tester.runAsync().
@@ -89,52 +93,109 @@ void main() {
       },
     );
 
-    testWidgets('unknown e-ref falls back to root walk', (tester) async {
+    for (final String ref in <String>['e9999', 'q9999', 'text=Gone']) {
+      testWidgets('$ref names nothing, so nothing scrolls', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: List<Widget>.generate(
+                  40,
+                  (i) => SizedBox(height: 60, child: Text('row $i')),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final future = tapirScrollHandler('ext.tapir.scroll', {
+          'ref': ref,
+          'dy': '120',
+        });
+        await tester.pump();
+        await tester.pump();
+        final response = await future;
+
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'not_found',
+        );
+        expect(_firstScrollable(tester).position.pixels, 0);
+      });
+    }
+
+    testWidgets('an e-ref whose widget left the tree is stale', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('gone soon'))),
+      );
+      final String ref = registerRefForTesting(
+        rect: const Rect.fromLTWH(0, 0, 100, 60),
+        element: tester.element(find.text('gone soon')),
+        groupId: 'g',
+        isTextField: false,
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: ListView(
-              children: List<Widget>.generate(
-                40,
-                (i) => SizedBox(height: 60, child: Text('row $i')),
-              ),
-            ),
+            body: ListView(children: const <Widget>[SizedBox(height: 3000)]),
           ),
         ),
       );
 
-      final future = tapirScrollHandler('ext.tapir.scroll', const {
-        'ref': 'e9999',
+      final future = tapirScrollHandler('ext.tapir.scroll', {
+        'ref': ref,
         'dy': '120',
       });
       await tester.pump();
       await tester.pump();
       final response = await future;
-      expect(response.errorCode, isNull);
+
+      expect(
+        parseMessageFromErrorDetail(response.errorDetail!),
+        contains('defunct (element no longer mounted)'),
+      );
+      expect(_firstScrollable(tester).position.pixels, 0);
     });
 
-    testWidgets('unknown q-ref falls back to root walk', (tester) async {
+    testWidgets('a selector scrolls the list around it, not the first one', (
+      tester,
+    ) async {
+      Widget list(String name) => Expanded(
+        child: ListView(
+          key: Key(name),
+          children: List<Widget>.generate(
+            40,
+            (i) => SizedBox(height: 60, child: Text('$name $i')),
+          ),
+        ),
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: ListView(
-              children: List<Widget>.generate(
-                40,
-                (i) => SizedBox(height: 60, child: Text('row $i')),
-              ),
-            ),
+            body: Column(children: <Widget>[list('left'), list('right')]),
           ),
         ),
       );
 
-      final future = tapirScrollHandler('ext.tapir.scroll', const {
-        'ref': 'q9999',
-        'dy': '120',
-      });
-      await tester.pump();
-      await tester.pump();
-      final response = await future;
-      expect(response.errorCode, isNull);
+      for (final String ref in <String>['text=right 1', 'key=right']) {
+        final future = tapirScrollHandler('ext.tapir.scroll', {
+          'ref': ref,
+          'dy': '30',
+          'includeSnapshot': 'false',
+        });
+        await tester.pump();
+        await tester.pump();
+        expect((await future).errorDetail, isNull);
+      }
+
+      expect(_firstScrollable(tester).position.pixels, 0);
+      expect(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).last)
+            .position
+            .pixels,
+        60,
+      );
     });
 
     testWidgets('known e-ref scrolls via its parent scrollable', (
@@ -1036,6 +1097,167 @@ void main() {
 
       expect(decoded['scrolled'], isTrue);
       expect(decoded['finalOffset'], equals(200.0));
+    });
+  });
+
+  group('tapirSelectOptionHandler ref resolution', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    /// Runs the handler for [ref] over two dropdowns holding `one`, whose
+    /// values it writes into [values].
+    Future<developer.ServiceExtensionResponse> selectTwo(
+      WidgetTester tester,
+      String ref,
+      List<String> values,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) => Scaffold(
+              body: Column(
+                children: <Widget>[
+                  for (int i = 0; i < values.length; i++)
+                    DropdownButton<String>(
+                      key: Key('dropdown-$i'),
+                      value: values[i],
+                      items: const <DropdownMenuItem<String>>[
+                        DropdownMenuItem<String>(
+                          value: 'one',
+                          child: Text('One'),
+                        ),
+                        DropdownMenuItem<String>(
+                          value: 'two',
+                          child: Text('Two'),
+                        ),
+                        DropdownMenuItem<String>(
+                          value: 'three',
+                          child: Text('Three'),
+                        ),
+                      ],
+                      onChanged: (String? v) => setState(() => values[i] = v!),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final Future<developer.ServiceExtensionResponse> future =
+          tapirSelectOptionHandler('ext.tapir.select_option', <String, String>{
+            'ref': ref,
+            'value': 'two',
+          });
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return future;
+    }
+
+    for (final String ref in <String>['e99', 'q99', 'key=gone']) {
+      testWidgets('$ref names nothing, so neither dropdown changes', (
+        WidgetTester tester,
+      ) async {
+        final List<String> values = <String>['one', 'one'];
+
+        final developer.ServiceExtensionResponse response = await selectTwo(
+          tester,
+          ref,
+          values,
+        );
+
+        expect(values, <String>['one', 'one']);
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'not_found',
+        );
+      });
+    }
+
+    for (final String ref in <String>['key=dropdown-1', 'text=Three']) {
+      testWidgets('$ref changes and reads back that dropdown only', (
+        WidgetTester tester,
+      ) async {
+        final List<String> values = <String>['one', 'three'];
+
+        final developer.ServiceExtensionResponse response = await selectTwo(
+          tester,
+          ref,
+          values,
+        );
+
+        expect(response.errorDetail, isNull);
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect((decoded['effect'] as Map<String, dynamic>)['value'], 'two');
+        expect(values, <String>['one', 'two']);
+      });
+    }
+
+    for (final String? ref in <String?>[null, 'key=size']) {
+      testWidgets('a form dropdown changes its form value for ref $ref', (
+        WidgetTester tester,
+      ) async {
+        final GlobalKey<FormFieldState<String>> field =
+            GlobalKey<FormFieldState<String>>();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: KeyedSubtree(
+                key: const Key('size'),
+                child: DropdownButtonFormField<String>(
+                  key: field,
+                  initialValue: 'one',
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem<String>(value: 'one', child: Text('One')),
+                    DropdownMenuItem<String>(value: 'two', child: Text('Two')),
+                  ],
+                  onChanged: (String? _) {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final Future<developer.ServiceExtensionResponse> future =
+            tapirSelectOptionHandler('ext.tapir.select_option', {
+              'ref': ?ref,
+              'value': 'two',
+            });
+        for (int i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final developer.ServiceExtensionResponse response = await future;
+
+        expect(response.errorDetail, isNull);
+        expect(field.currentState!.value, 'two');
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect((decoded['effect'] as Map<String, dynamic>)['value'], 'two');
+      });
+    }
+
+    testWidgets('a label that the selection changes is resolved once', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(const MaterialApp(home: _StatefulDropdown()));
+
+      final Future<developer.ServiceExtensionResponse> future =
+          tapirSelectOptionHandler(
+            'ext.tapir.select_option',
+            const <String, String>{'ref': 'text=One', 'value': 'two'},
+          );
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final Map<String, dynamic> decoded =
+          jsonDecode((await future).result!) as Map<String, dynamic>;
+
+      expect(decoded['effect'], <String, dynamic>{
+        'kind': 'selected',
+        'verified': true,
+        'value': 'two',
+      });
     });
   });
 

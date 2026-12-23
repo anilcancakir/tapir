@@ -7,6 +7,7 @@ How to recover when an action is refused or a ref goes stale: the gate step by s
 - [The gate, step by step](#the-gate-step-by-step)
 - [The error shape](#the-error-shape)
 - [Ref lifecycles](#ref-lifecycles)
+- [Selectors in place of a ref](#selectors-in-place-of-a-ref)
 - [Snap or observe](#snap-or-observe)
 - [When to switch a check off](#when-to-switch-a-check-off)
 - [semanticsLabel exact match and over-match](#semanticslabel-exact-match-and-over-match)
@@ -111,7 +112,24 @@ Call `tapir_find` or `tapir_observe` again with broader or different predicates;
 
 ### Disjoint spaces
 
-`e<N>` and `q<N>` never share a token, and a token is never guessed: the next number is not a valid ref until a tool mints it. A handler treats a `q`-prefixed token as a query and anything else as a snapshot ref.
+`e<N>` and `q<N>` never share a token, and a token is never guessed: the next number is not a valid ref until a tool mints it. A handler treats a `ref` containing `=` as a selector, a `q`-prefixed token as a query and anything else as a snapshot ref. Every verb resolves through the same rules, `scroll` and `select_option` included: a `ref` that names nothing is an error, never a scroll of the first list or a change to the first dropdown.
+
+## Selectors in place of a ref
+
+`ref: "text=<label>"` and `ref: "key=<value>"` work wherever a verb takes a `ref` to act on (`startRef` and `endRef` of `drag` too, but not `within`). One call then finds the control and acts on it, with no `tapir_find` first:
+
+```text
+tapir_tap  { ref: "text=Save" }
+tapir_fill { ref: "text=Email", text: "a@example.com" }
+```
+
+- `text=` is an exact, case-sensitive match on a semantics label or a `Text`; `key=` compares like `tapir_find`'s `key`. The value starts after the first `=`.
+- Only the active route(s) count. Covered routes, `Offstage` subtrees, hidden `IndexedStack` children and kept-alive tab pages are skipped. A list row that is built but scrolled out of view counts, and the gate scrolls to it; a row that is not built yet does not, so scroll first.
+- A page under a dialog still counts, and the gate then answers `obscured`. When the dialog shows the same label, `text=` takes the dialog's.
+- One interactive match beats plain text: a title and a button that both read "Delete" give the button.
+- Several interactive matches, or several with none interactive, are `refused`. The message lists each label and rect. Take the ref of the right one from `tapir_snap`, or use a unique `key=`; repeating the call gives the same answer.
+- No match is `not_found`, with close labels in `suggestions` for `text=`. An unknown prefix or an empty value is `invalid_param`.
+- It is resolved once per call and mints no token; the response echoes the selector as `ref`. A selector is matched afresh on every call.
 
 ## Snap or observe
 

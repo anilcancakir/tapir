@@ -17,6 +17,102 @@ void main() {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);
 
+    // The hint joins the semantics label once the field is focused and empty,
+    // so the label the caller sent stops matching between clear and type.
+    for (final bool filled in <bool>[true, false]) {
+      testWidgets('text= reaches the field with a label and a hint that is '
+          '${filled ? 'filled' : 'focused and empty'}', (
+        WidgetTester tester,
+      ) async {
+        final TextEditingController other = TextEditingController(text: 'x');
+        final TextEditingController email = TextEditingController(
+          text: filled ? 'old@x.com' : '',
+        );
+        addTearDown(other.dispose);
+        addTearDown(email.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  TextField(
+                    controller: other,
+                    decoration: const InputDecoration(labelText: 'Name'),
+                  ),
+                  TextField(
+                    controller: email,
+                    autofocus: !filled,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@x.com',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final future = tapirFillHandler('ext.tapir.fill', <String, String>{
+          'ref': 'text=Email',
+          'text': 'new@x.com',
+          'includeSnapshot': 'false',
+        });
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final developer.ServiceExtensionResponse response = await future;
+
+        expect(response.errorDetail, isNull);
+        expect(email.text, 'new@x.com');
+        expect(other.text, 'x');
+        final Map<String, dynamic> json =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect(json['ref'], 'text=Email');
+        expect((json['effect'] as Map<String, dynamic>)['verified'], isTrue);
+      });
+    }
+
+    testWidgets('an ambiguous selector clears nothing', (
+      WidgetTester tester,
+    ) async {
+      final TextEditingController first = TextEditingController(text: 'a');
+      final TextEditingController second = TextEditingController(text: 'b');
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                for (final TextEditingController c in <TextEditingController>[
+                  first,
+                  second,
+                ])
+                  TextField(
+                    controller: c,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final developer.ServiceExtensionResponse response =
+          await tapirFillHandler('ext.tapir.fill', const <String, String>{
+            'ref': 'text=Email',
+            'text': 'new',
+          });
+
+      expect(
+        parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+        'refused',
+      );
+      expect(<String>[first.text, second.text], <String>['a', 'b']);
+    });
+
     testWidgets(
       'focus + clear + type into a TextField in one call returns the typed text',
       (WidgetTester tester) async {

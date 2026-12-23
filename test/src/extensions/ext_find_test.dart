@@ -1014,6 +1014,366 @@ void main() {
     );
   });
 
+  group('resolveRefForAction selectors', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    /// The refusal [ref] resolves to, which must be a [TapirException].
+    TapirException refusalOf(String ref) {
+      try {
+        resolveRefForAction(ref);
+      } on TapirException catch (e) {
+        return e;
+      }
+      fail('"$ref" resolved instead of being refused');
+    }
+
+    testWidgets('a title and a button that read the same pick the button', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Delete')),
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {},
+                child: const Text('Delete'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final RefEntry entry = resolveRefForAction('text=Delete')!;
+
+      expect(entry.rect, tester.getRect(find.byType(ElevatedButton)));
+      expect(entry.node, isNotNull);
+      expect(activeRefTokens(), isEmpty, reason: 'a selector mints no ref');
+    });
+
+    testWidgets('a tile whose subtitle joins its label still beats a title', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Settings')),
+            body: ListTile(
+              title: const Text('Settings'),
+              subtitle: const Text('Account and privacy'),
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        resolveRefForAction('text=Settings')!.rect,
+        tester.getRect(find.byType(ListTile)),
+      );
+    });
+
+    testWidgets('two "Save" buttons are refused with labels and rects', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                ElevatedButton(onPressed: () {}, child: const Text('Save')),
+                ElevatedButton(onPressed: () {}, child: const Text('Save')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final String message = refusalOf('text=Save').message;
+
+      for (int i = 0; i < 2; i++) {
+        final Rect rect = tester.getRect(find.byType(ElevatedButton).at(i));
+        expect(
+          message,
+          contains(
+            '"Save" at ${rect.left.round()},${rect.top.round()} '
+            '${rect.width.round()}x${rect.height.round()}',
+          ),
+        );
+      }
+      expect(message, contains('tapir:snap'));
+      expect(message, contains('key='));
+      expect(activeRefTokens(), isEmpty);
+    });
+
+    testWidgets('several matches with none interactive are refused', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(children: <Widget>[Text('Total'), Text('Total')]),
+          ),
+        ),
+      );
+
+      expect(refusalOf('text=Total').message, contains('matches 2 widgets'));
+    });
+
+    testWidgets('one control with nested semantics is counted once', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              button: true,
+              label: 'Save',
+              child: ElevatedButton(
+                key: const Key('save'),
+                onPressed: () {},
+                child: const Text('Save', key: Key('save')),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Rect button = tester.getRect(find.byType(ElevatedButton));
+      expect(resolveRefForAction('text=Save')!.rect, button);
+      expect(resolveRefForAction('key=save')!.rect, button);
+    });
+
+    testWidgets('a covered route with the same key and label is skipped', (
+      WidgetTester tester,
+    ) async {
+      final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+      Widget page(double top) => Scaffold(
+        body: Padding(
+          padding: EdgeInsets.only(top: top),
+          child: ElevatedButton(
+            key: const Key('save'),
+            onPressed: () {},
+            child: const Text('Save'),
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: page(0)),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (BuildContext context) => page(200)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(resolveRefForAction('key=save')!.rect.top, 200);
+      expect(resolveRefForAction('text=Save')!.rect.top, 200);
+    });
+
+    testWidgets(
+      'Offstage, IndexedStack and maintained Visibility are skipped',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  Offstage(child: Text('Hidden', key: Key('offstage'))),
+                  Visibility(
+                    visible: false,
+                    maintainState: true,
+                    child: Text('Hidden', key: Key('visibility')),
+                  ),
+                  IndexedStack(
+                    index: 1,
+                    children: <Widget>[
+                      Text('Hidden', key: Key('stacked')),
+                      Text('Shown', key: Key('shown')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(resolveRefForAction('key=shown'), isNotNull);
+        for (final String ref in <String>[
+          'text=Hidden',
+          'key=offstage',
+          'key=visibility',
+          'key=stacked',
+        ]) {
+          expect(refusalOf(ref).message, contains('matches nothing'));
+        }
+      },
+    );
+
+    testWidgets('a match under a dialog stays one; the dialog wins a tie', (
+      WidgetTester tester,
+    ) async {
+      final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                ElevatedButton(onPressed: () {}, child: const Text('Edit')),
+                ElevatedButton(onPressed: () {}, child: const Text('Delete')),
+              ],
+            ),
+          ),
+        ),
+      );
+      final Rect edit = tester.getRect(find.byType(ElevatedButton).first);
+      showDialog<void>(
+        context: navigator.currentContext!,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('Delete'),
+          actions: <Widget>[
+            TextButton(onPressed: () {}, child: const Text('Delete')),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(resolveRefForAction('text=Edit')!.rect, edit);
+      expect(
+        resolveRefForAction('text=Delete')!.rect,
+        tester.getRect(find.byType(TextButton)),
+      );
+    });
+
+    testWidgets('a label may contain "="', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('a=b'))),
+      );
+
+      expect(resolveRefForAction('text=a=b'), isNotNull);
+    });
+
+    testWidgets(
+      'a miss, an empty value and an unknown prefix say what failed',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: Text('Submit'))),
+        );
+
+        expect(refusalOf('text=Gone').message, contains('matches nothing'));
+        expect(refusalOf('text=').message, contains('needs a value'));
+        expect(refusalOf('key=').message, contains('needs a value'));
+        expect(
+          refusalOf('foo=bar').message,
+          contains('unknown selector "foo="'),
+        );
+      },
+    );
+  });
+
+  group('visitActiveElements', () {
+    /// The [Text.data] of every text the walk visits, in order.
+    List<String> visitedTexts() {
+      final List<String> texts = <String>[];
+      visitActiveElements((Element element) {
+        final Widget widget = element.widget;
+        if (widget is Text) texts.add(widget.data!);
+        return true;
+      });
+      return texts;
+    }
+
+    testWidgets('keeps rows built below the viewport, drops hidden slivers', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomScrollView(
+            slivers: <Widget>[
+              const SliverOffstage(
+                sliver: SliverToBoxAdapter(child: Text('hidden')),
+              ),
+              SliverFixedExtentList(
+                itemExtent: 100,
+                delegate: SliverChildBuilderDelegate(
+                  (BuildContext context, int i) => Text('row $i'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final List<String> texts = visitedTexts();
+
+      expect(find.text('row 7'), findsNothing, reason: 'below the viewport');
+      expect(texts, containsAllInOrder(<String>['row 0', 'row 7']));
+      expect(texts, isNot(contains('hidden')));
+    });
+
+    testWidgets('drops a tab page that only its keep-alive holds', (
+      WidgetTester tester,
+    ) async {
+      final PageController pages = PageController();
+      addTearDown(pages.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PageView(
+            controller: pages,
+            children: const <Widget>[
+              _KeptAlive(child: Text('first')),
+              _KeptAlive(child: Text('second')),
+            ],
+          ),
+        ),
+      );
+      pages.jumpToPage(1);
+      await tester.pumpAndSettle();
+      expect(find.text('first', skipOffstage: false), findsOneWidget);
+
+      expect(visitedTexts(), <String>['second']);
+    });
+
+    testWidgets('keeps what is laid out but not painted', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Visibility.maintain(visible: false, child: Text('sized')),
+        ),
+      );
+
+      expect(visitedTexts(), <String>['sized']);
+    });
+
+    testWidgets('false stops the walk at that element', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Column(
+            children: <Widget>[
+              Center(child: Text('inside')),
+              Text('beside'),
+            ],
+          ),
+        ),
+      );
+      final List<String> texts = <String>[];
+
+      visitActiveElements((Element element) {
+        final Widget widget = element.widget;
+        if (widget is Text) texts.add(widget.data!);
+        return widget is! Center;
+      });
+
+      expect(texts, <String>['beside']);
+    });
+  });
+
   group('RefRegistry query store', () {
     setUp(RefRegistry.resetForTesting);
 
@@ -1086,4 +1446,27 @@ void main() {
       );
     });
   });
+}
+
+/// A page that asks its [PageView] to keep it mounted once it is off screen,
+/// as the pages of a tab bar view do.
+class _KeptAlive extends StatefulWidget {
+  const _KeptAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeptAlive> createState() => _KeptAliveState();
+}
+
+class _KeptAliveState extends State<_KeptAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

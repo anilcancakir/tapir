@@ -262,10 +262,10 @@ refusal apart from a failure by type and by code:
 
 | Envelope `type` | Code | Meaning |
 |:---|:---|:---|
-| `refused` | `-32001` | A deliberate refusal: the target or the session is one tapir will not act on (a ref that is not a text field, a container holding several checkboxes, a perf call with no session open). Acting would be a guess; pick another target or open the session. |
+| `refused` | `-32001` | A deliberate refusal: the target or the session is one tapir will not act on (a ref that is not a text field, a container holding several checkboxes, a selector that matches several widgets, a perf call with no session open). Acting would be a guess; pick another target or open the session. |
 | `invalid_param` | `-32602` | A param was sent with a value tapir cannot use (a `set_checkbox` value that is not `true`, `false`, `1` or `0`, an unknown `perf_begin` mode, a malformed `screenshot` rect). |
 | `missing_param` | `-32602` | A required param was left out. |
-| `not_found`, `timeout`, `unexpected` | `-32000` | An unknown ref (with up to three suggestions), a wait that ran out, and a failure that fits no typed bucket. |
+| `not_found`, `timeout`, `unexpected` | `-32000` | An unknown ref or a selector with no match (with up to three suggestions), a wait that ran out, and a failure that fits no typed bucket. |
 
 A refusal is the one outcome a caller should not retry unchanged: branch on
 `envelope.type` (or on the code) rather than on the message text.

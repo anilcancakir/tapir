@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img_lib;
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
@@ -166,6 +167,8 @@ Future<developer.ServiceExtensionResponse> screenshotHandler(
       'width': width,
       'height': height,
     });
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   } catch (e, stackTrace) {
     developer.log(
       '[tapir] ext.tapir.screenshot error: $e\n$stackTrace',

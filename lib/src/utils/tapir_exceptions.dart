@@ -64,6 +64,67 @@ class TapirActionabilityException extends TapirException {
   final String reason;
 }
 
+/// Why a `ref` param did not resolve to one widget to act on.
+///
+/// `resolveRefForAction` throws one of the subclasses; a handler answers it
+/// with `tapirTargetError`, which gives each its envelope type.
+sealed class TapirTargetException extends TapirException {
+  /// Creates a refusal for [ref] with the [message] the agent reads.
+  const TapirTargetException(super.message, {required this.ref});
+
+  /// The `ref` param as the caller sent it.
+  final String ref;
+}
+
+/// Thrown for a `ref` shaped like a selector (it contains `=`) that is not
+/// one: an unknown prefix, or no value after the `=`.
+final class TapirInvalidSelectorException extends TapirTargetException {
+  /// Creates the refusal; [problem] completes "ref ... ".
+  const TapirInvalidSelectorException({
+    required super.ref,
+    required String problem,
+  }) : super(
+         'ref "$ref" $problem. Use text=<label> or key=<value>, or an e<N> '
+         'or q<N> ref.',
+       );
+}
+
+/// Thrown when a selector matches no widget on the active route.
+final class TapirNoMatchException extends TapirTargetException {
+  /// Creates the refusal; [label] is the value of a `text=` selector.
+  const TapirNoMatchException({required super.ref, this.label})
+    : super(
+        '$ref matches nothing on the active route. Run tapir:snap to see what '
+        'is there; a list row that is not built yet needs a tapir:scroll '
+        'first.',
+      );
+
+  /// The label that was looked for, compared with the live labels to suggest
+  /// near misses; null for a `key=` selector.
+  final String? label;
+}
+
+/// Thrown when a selector matches several widgets and nothing singles one
+/// out: several interactive ones, or several with none interactive.
+///
+/// Picking one would be a guess that reports success on the wrong widget.
+final class TapirAmbiguousTargetException extends TapirTargetException {
+  /// Creates the refusal; [candidates] describes each match by label and
+  /// rect. The text is one line, because an error message is cut at ten.
+  TapirAmbiguousTargetException({
+    required super.ref,
+    required List<String> candidates,
+  }) : super(
+         '$ref matches ${candidates.length} widgets and none was acted on. '
+         'Pass the ref of one from tapir:snap or tapir:find, or a unique '
+         'key=<value>. Matches: ${candidates.take(_maxListed).join('; ')}'
+         '${candidates.length > _maxListed ? '; and '
+                   '${candidates.length - _maxListed} more' : ''}',
+       );
+
+  static const int _maxListed = 10;
+}
+
 /// Thrown when an action handler resolves a `q<N>` query handle whose stored
 /// predicates no longer match any node in the live Semantics tree.
 ///
@@ -74,16 +135,13 @@ class TapirActionabilityException extends TapirException {
 /// should re-snap or re-find rather than retrying with the same handle.
 ///
 /// [ref] is the `qN` token that resolved to zero live matches.
-class TapirStaleHandleException extends TapirException {
+final class TapirStaleHandleException extends TapirTargetException {
   /// Creates a [TapirStaleHandleException] for the supplied [ref]; the
   /// [message] is composed in the canonical
   /// `"Query handle ref=$ref is stale: no live match for stored predicates"`
   /// shape.
-  const TapirStaleHandleException({required this.ref})
+  const TapirStaleHandleException({required super.ref})
     : super(
         'Query handle ref=$ref is stale: no live match for stored predicates',
       );
-
-  /// The `qN` token whose stored predicates no longer match any live node.
-  final String ref;
 }

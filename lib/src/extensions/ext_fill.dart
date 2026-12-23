@@ -15,6 +15,7 @@ import 'ext_pointer.dart' show resolveRefForAction;
 import 'ext_snapshot.dart' show snapshotForAction;
 import 'ext_text_input.dart'
     show
+        ResolvedTextRef,
         TextFieldTarget,
         tapirClearHandler,
         tapirTypeHandler,
@@ -36,8 +37,9 @@ void registerFillExtension() {
 /// Handler for `ext.tapir.fill`: the one-call "focus + clear + type + settle"
 /// composition that replaces the manual dance agents otherwise re-discover.
 ///
-/// Resolves the field once ([resolveTextFieldTarget]) and hands it to the
-/// clear and type handlers, so both write the same editable and the
+/// Resolves the ref and its field once ([resolveTextFieldTarget]) and hands
+/// both to the clear and type handlers, so they write the same editable, a
+/// label that changes when the field is cleared does not lose it, and the
 /// controller-write and snapshot semantics are never re-implemented. A ref
 /// whose node is a non-text control is refused before anything is touched
 /// ([refuseNonTextRef]). The actionability gate is carried by the `type` step
@@ -56,7 +58,8 @@ void registerFillExtension() {
 /// `stale` envelope so the agent re-snaps or re-finds.
 ///
 /// Params:
-/// - `ref` (required): `e<N>` / `q<N>` token of the target text field.
+/// - `ref` (required): `e<N>` / `q<N>` token or `text=` / `key=` selector of
+///   the target text field.
 /// - `text` (required): the value to set (empty string clears the field).
 /// - `checkStable` / `checkReceivesEvents` (optional, default `'true'`):
 ///   actionability-gate opt-outs threaded into the type step.
@@ -173,6 +176,8 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
     entry = resolveRefForAction(ref);
   } on TapirStaleHandleException {
     return null;
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   }
   if (entry == null) {
     return tapirError(
@@ -204,6 +209,8 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
     );
   }
 
+  final ResolvedTextRef resolved = (entry: entry, field: target);
+
   final Map<String, String> stepParams = <String, String>{
     'ref': ref,
     'includeSnapshot': 'false',
@@ -223,7 +230,7 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
   final developer.ServiceExtensionResponse clear = await tapirClearHandler(
     'ext.tapir.clear',
     stepParams,
-    target: target,
+    resolved: resolved,
   );
   if (clear.errorCode != null) return clear;
   await awaitFrameOrTimeout();
@@ -232,5 +239,5 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
   return tapirTypeHandler('ext.tapir.type', <String, String>{
     ...stepParams,
     'text': params['text']!,
-  }, target: target);
+  }, resolved: resolved);
 }

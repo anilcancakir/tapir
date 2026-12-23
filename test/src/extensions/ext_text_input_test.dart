@@ -15,6 +15,93 @@ import 'package:tapir/src/utils/error_envelope.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('text verbs on a selector', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final String ref in <String>['text=Email', 'key=email']) {
+      testWidgets('type and clear write the field $ref names', (
+        WidgetTester tester,
+      ) async {
+        final TextEditingController name = TextEditingController(text: 'x');
+        final TextEditingController email = TextEditingController();
+        addTearDown(name.dispose);
+        addTearDown(email.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  TextField(controller: name),
+                  TextField(
+                    key: const Key('email'),
+                    controller: email,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@x.com',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final Future<developer.ServiceExtensionResponse> typed =
+            tapirTypeHandler('ext.tapir.type', <String, String>{
+              'ref': ref,
+              'text': 'a@x.com',
+              'includeSnapshot': 'false',
+            });
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect((await typed).errorDetail, isNull);
+        expect(email.text, 'a@x.com');
+
+        final Future<developer.ServiceExtensionResponse> cleared =
+            tapirClearHandler('ext.tapir.clear', <String, String>{'ref': ref});
+        await tester.pump();
+        await tester.pump();
+        expect((await cleared).errorDetail, isNull);
+        expect(email.text, '');
+        expect(name.text, 'x');
+      });
+    }
+
+    testWidgets('type and clear refuse an ambiguous selector', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+              ],
+            ),
+          ),
+        ),
+      );
+      const Map<String, String> params = <String, String>{
+        'ref': 'text=Email',
+        'text': 'a',
+      };
+
+      for (final developer.ServiceExtensionResponse response
+          in <developer.ServiceExtensionResponse>[
+            await tapirTypeHandler('ext.tapir.type', params),
+            await tapirClearHandler('ext.tapir.clear', params),
+          ]) {
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'refused',
+        );
+      }
+    });
+  });
+
   group('ext_text_input', () {
     group('pressKey', () {
       // -----------------------------------------------------------------------

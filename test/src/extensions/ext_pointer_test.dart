@@ -922,6 +922,215 @@ void main() {
     );
   });
 
+  group('selectors as a ref', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final String ref in <String>['text=Row 11', 'key=row-11']) {
+      testWidgets('$ref scrolls a built row into view and taps it', (
+        WidgetTester tester,
+      ) async {
+        _useSmallView(tester);
+        int? tapped;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: <Widget>[
+                  for (int i = 0; i < 40; i++)
+                    SizedBox(
+                      height: 60,
+                      child: TextButton(
+                        key: Key('row-$i'),
+                        onPressed: () => tapped = i,
+                        child: Text('Row $i'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester
+              .getTopLeft(find.byKey(const Key('row-11'), skipOffstage: false))
+              .dy,
+          greaterThanOrEqualTo(600),
+          reason: 'the row is built but below the viewport',
+        );
+
+        final ServiceExtensionResponse response = await _pumpTap(tester, ref);
+
+        expect(response.errorDetail, isNull);
+        expect(tapped, 11);
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect(decoded['ref'], ref);
+        expect(activeRefTokens(), isEmpty);
+      });
+    }
+
+    testWidgets('an ambiguous selector is refused and taps nothing', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      int taps = 0;
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{
+          const ValueKey<String>('a'): () => taps++,
+          const ValueKey<String>('b'): () => taps++,
+        }),
+      );
+
+      final ServiceExtensionResponse response = await _pumpTap(
+        tester,
+        'text=Save',
+      );
+
+      final Map<String, dynamic> envelope = parseEnvelopeFromErrorDetail(
+        response.errorDetail!,
+      )!;
+      expect(envelope['type'], 'refused');
+      expect(envelope['widget_path'], 'text=Save');
+      expect(taps, 0);
+    });
+
+    testWidgets('a bad selector is the caller\'s mistake; a miss suggests', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{const ValueKey<String>('a'): () {}}),
+      );
+      Future<Map<String, dynamic>> envelopeOf(String ref) async =>
+          parseEnvelopeFromErrorDetail(
+            (await _pumpTap(tester, ref)).errorDetail!,
+          )!;
+
+      expect((await envelopeOf('text='))['type'], 'invalid_param');
+      expect((await envelopeOf('foo=bar'))['type'], 'invalid_param');
+      final Map<String, dynamic> miss = await envelopeOf('text=Sav');
+      expect(miss['type'], 'not_found');
+      expect(miss['suggestions'], contains('Save'));
+    });
+
+    testWidgets('a disabled control named by key is refused as disabled', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: ElevatedButton(
+              key: Key('save'),
+              onPressed: null,
+              child: Text('Save'),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        (await _pumpTap(tester, 'key=save')).errorDetail,
+        contains('not enabled'),
+      );
+    });
+
+    testWidgets('a match under a dialog is refused as obscured', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _routeButtonScreen(
+          (BuildContext context) => showDialog<void>(
+            context: context,
+            builder: (BuildContext context) =>
+                const AlertDialog(title: Text('Hello')),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pumpAndSettle();
+
+      expect(
+        (await _pumpTap(tester, 'text=Open')).errorDetail,
+        contains('obscured by other widget'),
+      );
+    });
+
+    testWidgets('drag resolves both ends', (WidgetTester tester) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{
+          const ValueKey<String>('a'): () {},
+          const ValueKey<String>('b'): () {},
+        }),
+      );
+
+      final Future<ServiceExtensionResponse> future = tapirDragHandler(
+        'ext.tapir.drag',
+        const <String, String>{
+          'startRef': 'key=a',
+          'endRef': 'key=b',
+          'includeSnapshot': 'false',
+        },
+      );
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final Map<String, dynamic> decoded =
+          jsonDecode((await future).result!) as Map<String, dynamic>;
+
+      expect(decoded['startRef'], 'key=a');
+      expect(decoded['endRef'], 'key=b');
+    });
+
+    for (final MapEntry<
+          String,
+          Future<ServiceExtensionResponse> Function(String, Map<String, String>)
+        >
+        verb
+        in <
+              String,
+              Future<ServiceExtensionResponse> Function(
+                String,
+                Map<String, String>,
+              )
+            >{
+              'hover': tapirHoverHandler,
+              'drag': (String method, Map<String, String> params) =>
+                  tapirDragHandler(method, <String, String>{
+                    'startRef': params['ref']!,
+                    'dy': '10',
+                  }),
+              'double_click': tapirDoubleClickHandler,
+              'right_click': tapirRightClickHandler,
+              'triple_click': tapirTripleClickHandler,
+            }
+            .entries) {
+      testWidgets('${verb.key} refuses an ambiguous selector too', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(
+          _saveScreen(<Key, VoidCallback>{
+            const ValueKey<String>('a'): () {},
+            const ValueKey<String>('b'): () {},
+          }),
+        );
+
+        final ServiceExtensionResponse response = await verb.value(
+          'ext.tapir.${verb.key}',
+          const <String, String>{'ref': 'text=Save'},
+        );
+
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'refused',
+        );
+      });
+    }
+  });
+
   group('registerPointerExtensions', () {
     test('runs without throwing twice in a row (hot-restart safe)', () {
       registerPointerExtensions();

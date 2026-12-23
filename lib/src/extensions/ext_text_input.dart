@@ -296,6 +296,10 @@ final class TextFieldTarget {
   }
 }
 
+/// A ref resolved once for a verb made of several steps: the [entry] the gate
+/// checks and the [field] that is written.
+typedef ResolvedTextRef = ({RefEntry entry, TextFieldTarget field});
+
 /// Resolves the editable a text verb on a ref writes, or null when there is
 /// no editable at all.
 ///
@@ -600,9 +604,11 @@ List<String> _parseModifiers(String? raw) {
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
 ///
-/// [target] is the field `fill` already resolved for the ref, so its clear
-/// and its type write the same editable; a direct call resolves its own. A
-/// ref whose node is a non-text control is refused (see [refuseNonTextRef]).
+/// [resolved] is what `fill` already resolved the ref to, so its clear and its
+/// type write the same editable and the ref is not looked up again: clearing
+/// a field can change the label a query or a selector matched. A direct call
+/// resolves its own. A ref whose node is a non-text control is refused (see
+/// [refuseNonTextRef]).
 ///
 /// Response (success, default):
 /// ```json
@@ -616,7 +622,7 @@ List<String> _parseModifiers(String? raw) {
 Future<developer.ServiceExtensionResponse> tapirTypeHandler(
   String method,
   Map<String, String> params, {
-  TextFieldTarget? target,
+  ResolvedTextRef? resolved,
 }) async {
   try {
     final String? ref = params['ref'];
@@ -638,11 +644,11 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     //    [registerRefForTesting] instead of [TestRefRegistry.inject].
     final RefEntry? entry;
     try {
-      entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+      entry = resolved?.entry ?? resolveRefForAction(ref);
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
-    if (target == null) {
+    if (resolved == null) {
       final developer.ServiceExtensionResponse? refusal = refuseNonTextRef(
         verb: 'type',
         ref: ref,
@@ -694,7 +700,7 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     }
 
     final TextFieldTarget field = _requireTarget(
-      target ?? resolveTextFieldTarget(entry: entry, element: element),
+      resolved?.field ?? resolveTextFieldTarget(entry: entry, element: element),
       element,
     );
     await runPerfInteraction<String?>(
@@ -856,13 +862,13 @@ void registerTextInputExtensions() {
 /// the resolved text field. Playwright parity: `locator.clear()`.
 ///
 /// Resolves the field through [resolveTextFieldTarget], as
-/// [tapirTypeHandler] does, unless `fill` hands its resolved [target] in,
+/// [tapirTypeHandler] does, unless `fill` hands what it [resolved] in,
 /// and refuses a non-text control ref the same way. Returns the post-clear
 /// value read back off the controller plus an optional snapshot.
 Future<developer.ServiceExtensionResponse> tapirClearHandler(
   String method,
   Map<String, String> params, {
-  TextFieldTarget? target,
+  ResolvedTextRef? resolved,
 }) async {
   try {
     final String? ref = params['ref'];
@@ -874,11 +880,11 @@ Future<developer.ServiceExtensionResponse> tapirClearHandler(
     }
     final RefEntry? entry;
     try {
-      entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+      entry = resolved?.entry ?? resolveRefForAction(ref);
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
-    if (target == null) {
+    if (resolved == null) {
       final developer.ServiceExtensionResponse? refusal = refuseNonTextRef(
         verb: 'clear',
         ref: ref,
@@ -897,7 +903,8 @@ Future<developer.ServiceExtensionResponse> tapirClearHandler(
       );
     }
     final TextFieldTarget? field =
-        target ?? resolveTextFieldTarget(entry: entry, element: element);
+        resolved?.field ??
+        resolveTextFieldTarget(entry: entry, element: element);
     if (field == null) {
       return tapirError(
         'ext.tapir.clear: no EditableText under ref "$ref"',

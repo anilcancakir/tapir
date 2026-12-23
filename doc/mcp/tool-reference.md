@@ -12,6 +12,7 @@ Sections are ordered alphabetically. Every section names the dispatch surface
 example payloads show the `params.arguments` object inside the `tools/call` JSON-RPC
 request; the substrate MCP server wraps the response as `CallToolResult` text content.
 
+- [The `ref` parameter: tokens and selectors](#the-ref-parameter)
 - [Universal response fields: `framesForced`, `warnings`, `reresolved`](#universal-response-fields-framesforced-warnings-reresolved)
 - [Universal response field: `effect`](#universal-response-field-effect)
 - [tapir_blur](#tapir_blur)
@@ -62,6 +63,45 @@ A minimal session: read the screen, then act on a ref from the snapshot.
 { "name": "tapir_snap", "arguments": { "interactiveOnly": true } }
 { "name": "tapir_tap", "arguments": { "ref": "e5" } }
 ```
+
+<a name="the-ref-parameter"></a>
+## The `ref` parameter: tokens and selectors
+
+Every tool that acts on a `ref` (and `tapir_drag` on `startRef` and `endRef`) takes one of
+four forms. The `within` scopes of `tapir_snap` and `tapir_find` take only an `e<N>`.
+
+| Form | Names |
+|:---|:---|
+| `e5` | A node of an earlier `tapir_snap` |
+| `q3` | A handle from `tapir_find` or `tapir_observe`, looked up again on each call |
+| `text=Save` | The widget whose semantics label or `Text` is exactly `Save` |
+| `key=save-button` | The widget with that `Key`, compared as `tapir_find` compares `key` |
+
+```json
+{ "name": "tapir_tap", "arguments": { "ref": "text=Save" } }
+```
+
+The last two are selectors. The value is everything after the first `=`, so a label may
+contain one. A selector is resolved once per call, mints no `e<N>` or `q<N>`, and comes back
+unchanged where the response echoes `ref`.
+
+A selector looks at the active route(s) only. It skips a route under an opaque one, `Offstage`
+subtrees, the hidden children of an `IndexedStack`, a `Visibility` that maintains only its
+state, and list children that only a keep-alive holds (another tab's page). It keeps list rows
+that are built but scrolled out of view, which a tap then scrolls to, and a page under a
+dialog, which the gate then refuses as obscured. A widget laid out but invisible (zero
+opacity) also counts.
+
+When several widgets match, one interactive match wins: a title and a button that both read
+"Delete" resolve to the button. For `text=`, a control whose whole label is the value comes
+before one that shows it among other texts (a tile with a subtitle). Otherwise the call is
+refused and nothing is acted on:
+
+| Problem | `envelope.type` | Message |
+|:---|:---|:---|
+| Several interactive matches, or several with none interactive | `refused` | The label and rect of each match (ten at most), and how to narrow |
+| No match | `not_found` | Says so; for `text=`, `suggestions` holds close labels |
+| Unknown prefix (`foo=bar`) or no value (`text=`) | `invalid_param` | The two accepted selectors |
 
 <a name="universal-response-fields-framesforced-warnings-reresolved"></a>
 ## Universal response fields: `framesForced`, `warnings`, `reresolved`
@@ -1357,7 +1397,7 @@ ancestor of the widget identified by `ref`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | no | Widget ref (`e<N>`) inside the target Scrollable. Without it the first Scrollable found is scrolled. |
+| `ref` | string | no | [Ref or selector](#the-ref-parameter) of a widget inside the target Scrollable, or of the list itself. Without it the first Scrollable found is scrolled. |
 | `direction` | string | no | `up`, `down`, `left`, `right`. Default `down`. |
 | `pixels` | number | no | Logical pixels to scroll. Default `300`. |
 | `dx` | number | no | Horizontal delta in logical pixels (positive = right). Overrides `direction` / `pixels`. |
@@ -1373,6 +1413,9 @@ scroll offset moved; with `intoView` and no `Scrollable` around the ref, or a li
 its edge, it is `false` and `effect.changed` is `false` (a delta scroll with no laid-out
 `Scrollable` at all returns a not-found error). A delta is clamped to the scroll extents. Re-snap after; off-screen widgets gain refs only
 once Flutter builds them.
+
+Error: a `ref` that names no live widget (`not_found`, or `stale` for an `e<N>` whose widget
+is gone). Nothing scrolls; only a call without `ref` falls to the first Scrollable.
 
 ### Example call
 
@@ -1396,7 +1439,7 @@ passed as a string, so the tool suits a dropdown whose value type is `String`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Ref (`e<N>`) of the select element. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the select element. |
 | `value` | string | yes | Value handed to `onChanged`. |
 
 ### Returns
@@ -1406,7 +1449,8 @@ the `selected` block (`verified`, `value`) that reports what the dropdown holds 
 settle, so a parent that refuses the change reads `verified: false`. Re-snap after;
 downstream widgets may re-render.
 
-Error: no selectable widget found (a `not found` error with candidate refs).
+Error: no selectable widget at or below the ref, or a `ref` that names no live widget
+(`not_found`, or `stale` for an `e<N>` whose widget is gone). No dropdown changes.
 
 ### Example call
 

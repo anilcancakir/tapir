@@ -61,6 +61,60 @@ void main() {
       expect(response.errorDetail ?? '', contains('e9999'));
     });
 
+    testWidgets('a selector focuses the field it names', (
+      WidgetTester tester,
+    ) async {
+      final FocusNode node = FocusNode();
+      addTearDown(node.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TextField(
+              focusNode: node,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+          ),
+        ),
+      );
+
+      final future = tapirFocusHandler(
+        'ext.tapir.focus',
+        const <String, String>{'ref': 'text=Email'},
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(_decodeResult(await future)['ref'], 'text=Email');
+      expect(node.hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('an ambiguous selector is refused, not an unexpected error', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final response = await tapirFocusHandler(
+        'ext.tapir.focus',
+        const <String, String>{'ref': 'text=Email'},
+      );
+
+      expect(
+        parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+        'refused',
+      );
+    });
+
     testWidgets('(d) actionable Focus widget receives requestFocus()', (
       WidgetTester tester,
     ) async {

@@ -460,6 +460,40 @@ void main() {
       expect(decoded['rect'], isA<Map<String, dynamic>>());
     });
 
+    testWidgets('a key selector captures the keyed widget; two are refused', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              SizedBox(key: Key('card'), width: 120, height: 40),
+              Text('Twice'),
+              Text('Twice'),
+            ],
+          ),
+        ),
+      );
+      Future<developer.ServiceExtensionResponse> geometryOf(String ref) =>
+          screenshotHandler('ext.tapir.screenshot', <String, String>{
+            'ref': ref,
+            'geometry': 'true',
+          });
+
+      final Map<String, dynamic> decoded = jsonDecode(
+        (await geometryOf('key=card')).result!,
+      ) as Map<String, dynamic>;
+      expect((decoded['rect'] as Map<String, dynamic>)['width'], 120);
+
+      expect(
+        parseEnvelopeFromErrorDetail(
+          (await geometryOf('text=Twice')).errorDetail!,
+        )!['type'],
+        'refused',
+      );
+    });
+
     testWidgets('an unknown ref names both token spaces in the recovery', (
       WidgetTester tester,
     ) async {

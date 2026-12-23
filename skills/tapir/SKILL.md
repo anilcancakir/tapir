@@ -52,7 +52,7 @@ dart run tapir mcp:install          # writes the `dowel` entry into .mcp.json
    | `not stable (rect changed by Xpx)` | Animating | Wait; `checkStable: false` only for an intentional animation |
    | `obscured by other widget (top=...)` | Something covers it | `tapir_reset_overlays`, or `checkReceivesEvents: false` when the cover lets touches through |
 
-   A stale `q<N>` fails with `Query handle ref=qN is stale: no live match for stored predicates`: find or observe again rather than retrying the handle. A target tapir will not act on at all (a ref that is not a text field, a container of several checkboxes, a perf call with no session) is not a gate reason but the error type `refused` (code `-32001`): choose another target, do not retry. A value it cannot use is `invalid_param` (`-32602`).
+   A stale `q<N>` fails with `Query handle ref=qN is stale: no live match for stored predicates`: find or observe again rather than retrying the handle. A target tapir will not act on at all (a ref that is not a text field, a container of several checkboxes, a selector that matches several widgets, a perf call with no session) is not a gate reason but the error type `refused` (code `-32001`): choose another target, do not retry. A value it cannot use is `invalid_param` (`-32602`).
 8. **On Flutter Web step 5 often cannot answer**, so the gate proceeds and the response carries `checks: {receivesEvents: "indeterminate", why, overlapCandidates, hint}`. The key is absent when the check confirmed. When it is present, judge the action by its `effect`, not by the success.
 
 ### Reading results

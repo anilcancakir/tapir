@@ -173,10 +173,17 @@ int _semanticsSubtreeHash(SemanticsNode? node) {
 /// that is not safe the stale entry comes back unchanged, so the gate still
 /// reports `defunct (element no longer mounted)`.
 ///
+/// When [ref] contains `=` it is a selector, `text=<label>` or `key=<value>`,
+/// resolved against the active route(s) by [resolveSelector]: no match, an
+/// ambiguous one and a malformed selector each throw a
+/// [TapirTargetException]. A verb resolves its ref once and keeps the entry,
+/// since acting can change the label the selector matched.
+///
 /// All other prefixes (or empty ref) return `null` so the caller surfaces
 /// the familiar "ref not found in registry" error.
 RefEntry? resolveRefForAction(String ref) {
   if (ref.isEmpty) return null;
+  if (isSelector(ref)) return resolveSelector(ref);
   if (ref.startsWith('q')) {
     final TapirQuery? query = RefRegistry.lookupQuery(ref);
     if (query == null) return null;
@@ -412,7 +419,9 @@ Future<void> _injectTap(
 /// - `requestKeyboard()` after the pointer events produces `hasPrimaryFocus == true`.
 ///
 /// Parameters:
-/// - `ref` (required): opaque ref string from a prior `ext.tapir.snap` call.
+/// - `ref` (required): opaque ref string from a prior `ext.tapir.snap` call,
+///   or a `text=<label>` / `key=<value>` selector (see [resolveSelector]). The
+///   response echoes it as sent, so a selector comes back as the selector.
 /// - `checkStable` (optional, default `'true'`): when `'false'`, skip the
 ///   Playwright stable-rect gate. Production callers leave the default;
 ///   tests that fabricate synthetic [RefEntry] rects opt out so the gate
@@ -476,8 +485,8 @@ Future<developer.ServiceExtensionResponse> tapirTapHandler(
   final RefEntry? entry;
   try {
     entry = resolveRefForAction(ref);
-  } on TapirStaleHandleException catch (e) {
-    return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   }
   if (entry == null) {
     return tapirError(
@@ -749,8 +758,8 @@ Future<developer.ServiceExtensionResponse> tapirHoverHandler(
     final RefEntry? entry;
     try {
       entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
     if (entry == null) {
       return tapirError(
@@ -917,8 +926,8 @@ Future<developer.ServiceExtensionResponse> tapirDragHandler(
     final RefEntry? startEntry;
     try {
       startEntry = resolveRefForAction(startRef);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(startRef));
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
     if (startEntry == null) {
       return tapirError(
@@ -934,8 +943,8 @@ Future<developer.ServiceExtensionResponse> tapirDragHandler(
     if (!byOffset) {
       try {
         endEntry = resolveRefForAction(endRef);
-      } on TapirStaleHandleException catch (e) {
-        return tapirError(e.message, TapirErrorEnvelope.stale(endRef));
+      } on TapirTargetException catch (e) {
+        return tapirTargetError(e);
       }
       if (endEntry == null) {
         return tapirError(
@@ -1134,8 +1143,8 @@ Future<developer.ServiceExtensionResponse> tapirDoubleClickHandler(
   final RefEntry? entry;
   try {
     entry = resolveRefForAction(ref);
-  } on TapirStaleHandleException catch (e) {
-    return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   }
   if (entry == null) {
     return tapirError(
@@ -1282,8 +1291,8 @@ Future<developer.ServiceExtensionResponse> tapirRightClickHandler(
     final RefEntry? entry;
     try {
       entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
     if (entry == null) {
       return tapirError(
@@ -1382,8 +1391,8 @@ Future<developer.ServiceExtensionResponse> tapirTripleClickHandler(
     final RefEntry? entry;
     try {
       entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
     if (entry == null) {
       return tapirError(

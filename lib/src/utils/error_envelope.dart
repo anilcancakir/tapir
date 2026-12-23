@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 import '../ref_registry.dart';
+import 'tapir_exceptions.dart';
 
 /// Structured error envelope appended to every Tapir action-handler error
 /// response.
@@ -144,6 +145,23 @@ class TapirErrorEnvelope {
     suggestions: const <String>[],
   );
 
+  /// Envelope for a `ref` that did not resolve to one widget. A `text=` miss
+  /// carries the live labels closest to the one asked for as [suggestions].
+  factory TapirErrorEnvelope.fromTarget(TapirTargetException e) => switch (e) {
+    TapirStaleHandleException() => TapirErrorEnvelope.stale(e.ref),
+    TapirInvalidSelectorException() => TapirErrorEnvelope.invalidParam('ref'),
+    TapirAmbiguousTargetException() => TapirErrorEnvelope.refused(
+      widgetPath: e.ref,
+    ),
+    TapirNoMatchException(:final String? label) => TapirErrorEnvelope(
+      type: 'not_found',
+      widgetPath: e.ref,
+      suggestions: label == null
+          ? const <String>[]
+          : fuzzyMatch(label, collectSnapshotCandidates()),
+    ),
+  };
+
   /// Envelope for a missing required parameter. [paramName] is included
   /// purely for documentation; the [type] field is what agents branch on.
   factory TapirErrorEnvelope.missingParam(String paramName) =>
@@ -212,6 +230,10 @@ developer.ServiceExtensionResponse tapirError(
   envelope.code,
   wrapErrorDetail(message, envelope),
 );
+
+/// The error response for a `ref` that `resolveRefForAction` refused.
+developer.ServiceExtensionResponse tapirTargetError(TapirTargetException e) =>
+    tapirError(e.message, TapirErrorEnvelope.fromTarget(e));
 
 /// Wraps a legacy free-form [message] together with a structured [envelope]
 /// inside a single JSON string suitable for use as the `errorDetail` payload

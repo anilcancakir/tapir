@@ -1,10 +1,12 @@
 import 'dart:developer' as developer;
+import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
@@ -290,6 +292,328 @@ RefEntry? resolveQuery(TapirQuery query) {
 }
 
 // ---------------------------------------------------------------------------
+// Selectors: `text=<label>` and `key=<value>` in place of a ref
+// ---------------------------------------------------------------------------
+
+/// Whether [ref] is written as a selector rather than an `e<N>` or `q<N>`.
+bool isSelector(String ref) => ref.contains('=');
+
+/// Visits, parents first, every element the user can reach on the active
+/// route(s); [visit] answers whether to go on into the element's children.
+///
+/// Skipped: what an ancestor keeps mounted but off stage (a route under an
+/// opaque one, an [Offstage] or [SliverOffstage] subtree, the children an
+/// [IndexedStack] is not showing, a [Visibility] that maintains state only),
+/// and a list child kept alive outside the laid-out range (another tab's
+/// page). Kept: rows a list has built but scrolled out of view, so an action
+/// can scroll to them, a page under a dialog, and a subtree that is laid out
+/// but invisible (zero opacity, a [Visibility] that maintains its size).
+void visitActiveElements(bool Function(Element element) visit) {
+  void walk(Element element) {
+    if (!visit(element)) return;
+
+    final bool ownsRenderObject = element is RenderObjectElement;
+    void child(Element child) {
+      if (ownsRenderObject && _isKeptAlive(child)) return;
+      walk(child);
+    }
+
+    if (_dropsScrolledOutChildren(element)) {
+      element.visitChildren(child);
+    } else {
+      element.debugVisitOnstageChildren(child);
+    }
+  }
+
+  WidgetsBinding.instance.rootElement?.debugVisitOnstageChildren(walk);
+}
+
+/// Whether the framework's onstage walk leaves out children of [element] only
+/// because they are scrolled out of view: every viewport and sliver does,
+/// except [SliverOffstage], which means it.
+bool _dropsScrolledOutChildren(Element element) {
+  if (element is! RenderObjectElement) return false;
+  final RenderObject render = element.renderObject;
+
+  return render is RenderViewportBase ||
+      (render is RenderSliver && element.widget is! SliverOffstage);
+}
+
+/// Whether [child] is a list child held only by its keep-alive: its layout is
+/// stale and it has no place in the scroll view.
+bool _isKeptAlive(Element child) {
+  final ParentData? data = child.renderObject?.parentData;
+  return data is KeepAliveParentDataMixin && data.keptAlive;
+}
+
+/// Resolves a `text=<label>` or `key=<value>` [ref] to the one widget it
+/// names on the active route(s), split at the first `=`.
+///
+/// Mints no token: the entry is for the verb that asked, which keeps it for
+/// the whole call. The action can change the label the selector matched.
+///
+/// `text=` compares the exact semantics label and the exact [Text.data];
+/// `key=` compares a [Key] as `ext.tapir.find` does. An interactive match wins
+/// over plain ones, so a title never hides the button that repeats it.
+///
+/// Throws [TapirInvalidSelectorException], [TapirNoMatchException], or
+/// [TapirAmbiguousTargetException] when several matches are left.
+RefEntry resolveSelector(String ref) {
+  final int split = ref.indexOf('=');
+  final String kind = ref.substring(0, split);
+  final String value = ref.substring(split + 1);
+  if (kind != 'text' && kind != 'key') {
+    throw TapirInvalidSelectorException(
+      ref: ref,
+      problem: 'has an unknown selector "$kind="',
+    );
+  }
+  if (value.isEmpty) {
+    throw TapirInvalidSelectorException(ref: ref, problem: 'needs a value');
+  }
+
+  // Without a handle there is no semantics tree to read labels and roles from.
+  final SemanticsHandle handle = WidgetsBinding.instance.ensureSemantics();
+  try {
+    final List<_Match> matches = kind == 'key'
+        ? _preferInteractive(_matchesByKey(value))
+        : _matchesByText(value);
+    if (matches.isEmpty) {
+      throw TapirNoMatchException(
+        ref: ref,
+        label: kind == 'text' ? value : null,
+      );
+    }
+    if (matches.length > 1) {
+      throw TapirAmbiguousTargetException(
+        ref: ref,
+        candidates: <String>[for (final _Match m in matches) m.describe()],
+      );
+    }
+    return matches.single.entry;
+  } finally {
+    handle.dispose();
+  }
+}
+
+/// One widget a selector matched.
+final class _Match {
+  _Match({required this.entry, required this.interactive});
+
+  final RefEntry entry;
+  final bool interactive;
+
+  /// `"<label>" at <left>,<top> <width>x<height>`, on one line. The widget
+  /// type stands in for a missing label.
+  String describe() {
+    final Widget widget = entry.element.widget;
+    final String own =
+        entry.node?.getSemanticsData().label ??
+        (widget is Text ? widget.data ?? '' : '');
+    final String label = own.isEmpty
+        ? '${widget.runtimeType}'
+        : '"${own.length > 60 ? '${own.substring(0, 60)}...' : own}"'
+              .replaceAll('\n', r'\n');
+    final Rect rect = entry.rect;
+
+    return '$label at ${rect.left.round()},${rect.top.round()} '
+        '${rect.width.round()}x${rect.height.round()}';
+  }
+}
+
+List<_Match> _preferInteractive(List<_Match> matches) {
+  final List<_Match> interactive = matches
+      .where((_Match m) => m.interactive)
+      .toList();
+  return interactive.isEmpty ? matches : interactive;
+}
+
+/// The outermost active elements keyed [value]. A key a widget hands down to
+/// its own child is one match.
+List<_Match> _matchesByKey(String value) {
+  final List<_Match> matches = <_Match>[];
+  visitActiveElements((Element element) {
+    if (!_keyMatches(element.widget.key, value)) return true;
+
+    final RefEntry? bare = _entryFromElement(element);
+    if (bare == null) return true;
+
+    final SemanticsNode? node = _wrappedNode(bare.renderObject!);
+    final SemanticsNode? role =
+        node ?? _nodeOwnerAbove(bare.renderObject!)?.debugSemantics;
+    matches.add(
+      _Match(
+        entry: _withNode(bare, node),
+        interactive: role != null && _isControl(role),
+      ),
+    );
+    return false;
+  });
+  return matches;
+}
+
+/// The matches for the label [value], from the first of these that has any:
+/// controls labelled exactly so, controls that show it as one of their texts,
+/// plain nodes labelled so, plain texts.
+///
+/// The groups are alternatives and are never added up, because a labelled
+/// button and the [Text] inside it are one widget. A control can only be found
+/// through its text when something else joins the label: the hint of a focused
+/// field, the subtitle of a tile. That group comes before the plain nodes, or
+/// a heading would win over the tile it repeats.
+List<_Match> _matchesByText(String value) {
+  // 1. One walk collects both kinds. The outermost element of a render object
+  //    stands for it, as in a snapshot, so a verb that looks for a widget type
+  //    at or below the entry finds the one that built the node.
+  final Map<RenderObject, Element> owners = <RenderObject, Element>{};
+  final Set<SemanticsNode> labelled = <SemanticsNode>{};
+  final List<_Match> nodes = <_Match>[];
+  final List<Element> texts = <Element>[];
+  visitActiveElements((Element element) {
+    final RenderObject? render = element.renderObject;
+    if (render != null) owners.putIfAbsent(render, () => element);
+    final SemanticsNode? node = render?.debugSemantics;
+    if (node != null && node.label == value && labelled.add(node)) {
+      final RefEntry? entry = _entryFromElement(owners[render]!);
+      if (entry != null) {
+        nodes.add(
+          _Match(entry: _withNode(entry, node), interactive: _isControl(node)),
+        );
+      }
+    }
+    final Widget widget = element.widget;
+    if (widget is Text && widget.data == value) texts.add(element);
+    return true;
+  });
+
+  // 2. A modal barrier detaches the nodes of the page under it. They only
+  //    count when nothing in front of the barrier reads the same.
+  final List<_Match> attached = nodes
+      .where((_Match m) => m.entry.node!.attached)
+      .toList();
+  final List<_Match> live = attached.isEmpty ? nodes : attached;
+  final List<_Match> byText = _matchesFromTexts(texts, owners);
+
+  // 3. The first group with a match decides.
+  for (final bool interactive in <bool>[true, false]) {
+    final List<_Match> exact = _innermost(
+      live.where((_Match m) => m.interactive == interactive).toList(),
+    );
+    if (exact.isNotEmpty) return exact;
+
+    final List<_Match> shown = byText
+        .where((_Match m) => m.interactive == interactive)
+        .toList();
+    if (shown.isNotEmpty) return shown;
+  }
+  return const <_Match>[];
+}
+
+/// Turns [texts] into matches, one per widget they resolve to.
+///
+/// A text inside a text field, or inside a control with no semantics of its
+/// own children, stands for that control: a verb then gets its role, enabled
+/// state and value. Inside anything larger (a tappable page or card holding
+/// other controls) the text itself is the target, because the centre of the
+/// container can belong to one of the others.
+List<_Match> _matchesFromTexts(
+  List<Element> texts,
+  Map<RenderObject, Element> owners,
+) {
+  final List<_Match> matches = <_Match>[];
+  final Set<Element> targets = <Element>{};
+  for (final Element text in texts) {
+    final RenderObject? owner = _nodeOwnerAbove(text.renderObject);
+    final SemanticsNode? node = owner?.debugSemantics;
+    final bool interactive = node != null && _isControl(node);
+    final Element? control = owners[owner];
+    final bool standsForControl =
+        interactive &&
+        control != null &&
+        (node.flagsCollection.isTextField || !node.hasChildren);
+
+    final Element target = standsForControl ? control : text;
+    if (!targets.add(target)) continue;
+
+    final RefEntry? entry = _entryFromElement(target);
+    if (entry == null) continue;
+    matches.add(
+      _Match(
+        entry: standsForControl ? _withNode(entry, node) : entry,
+        interactive: interactive,
+      ),
+    );
+  }
+  return matches;
+}
+
+/// [matches] without those that contain another one: a control whose wrapper
+/// repeats its label is one control, and the inner one is what a pointer at
+/// its centre reaches. A wrapper round two of them leaves both.
+List<_Match> _innermost(List<_Match> matches) {
+  final Set<SemanticsNode> ancestors = <SemanticsNode>{};
+  for (final _Match match in matches) {
+    SemanticsNode? parent = match.entry.node!.parent;
+    while (parent != null && ancestors.add(parent)) {
+      parent = parent.parent;
+    }
+  }
+  return matches
+      .where((_Match m) => !ancestors.contains(m.entry.node))
+      .toList();
+}
+
+/// Whether [node] is a control an agent would name.
+///
+/// Wider than [_isInteractiveNode], which decides what `find` prefers and
+/// stays as it is: a disabled switch, slider or link has no tap action and
+/// would otherwise count as plain text beside its own caption.
+bool _isControl(SemanticsNode node) {
+  final SemanticsFlags flags = node.getSemanticsData().flagsCollection;
+
+  return _isInteractiveNode(node) ||
+      flags.isChecked != CheckedState.none ||
+      flags.isToggled != Tristate.none ||
+      flags.isSlider ||
+      flags.isLink;
+}
+
+/// The nearest render object at or above [render] that owns a semantics node.
+RenderObject? _nodeOwnerAbove(RenderObject? render) {
+  RenderObject? owner = render;
+  while (owner != null && owner.debugSemantics == null) {
+    owner = owner.parent;
+  }
+  return owner;
+}
+
+/// The semantics node of the one control [render] wraps: the first one down a
+/// chain of single children. A row or column ends the chain, since a node of
+/// one of its children says nothing about the whole.
+SemanticsNode? _wrappedNode(RenderObject render) {
+  RenderObject? current = render;
+  while (current != null) {
+    final SemanticsNode? node = current.debugSemantics;
+    if (node != null) return node;
+
+    final List<RenderObject> children = <RenderObject>[];
+    current.visitChildren(children.add);
+    current = children.length == 1 ? children.single : null;
+  }
+  return null;
+}
+
+/// [entry] with the semantics [node] the gate and the effect read.
+RefEntry _withNode(RefEntry entry, SemanticsNode? node) => RefEntry(
+  rect: entry.rect,
+  element: entry.element,
+  groupId: entry.groupId,
+  isTextField: node?.flagsCollection.isTextField ?? false,
+  node: node,
+  renderObject: entry.renderObject,
+);
+
+// ---------------------------------------------------------------------------
 // Private helpers — tree walks
 // ---------------------------------------------------------------------------
 
@@ -329,14 +653,7 @@ Element? _findElementByKey(String needle, {Element? from}) {
 
   void visit(Element element) {
     if (found != null) return;
-    final Key? key = element.widget.key;
-    if (key != null && key.toString() == needle) {
-      found = element;
-      return;
-    }
-    // Also match ValueKey<T>.value.toString() for the common case where
-    // agents supply "monitor-row-123" rather than "[<'monitor-row-123'>]".
-    if (key is ValueKey && key.value.toString() == needle) {
+    if (_keyMatches(element.widget.key, needle)) {
       found = element;
       return;
     }
@@ -346,6 +663,13 @@ Element? _findElementByKey(String needle, {Element? from}) {
   _walkElements(visit, from: from);
   return found;
 }
+
+/// Whether [key] prints as [needle], or is a [ValueKey] whose value does:
+/// agents supply "monitor-row-123" rather than "[<'monitor-row-123'>]".
+bool _keyMatches(Key? key, String needle) =>
+    key != null &&
+    (key.toString() == needle ||
+        (key is ValueKey && key.value.toString() == needle));
 
 /// Walks the Element tree and returns the first element whose widget is a
 /// [Text] with [Text.data] equal to [needle].
