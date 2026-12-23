@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:tapir/src/extensions/ext_snapshot.dart';
@@ -459,6 +460,115 @@ void main() {
 
         expect(snapshot, equals('- button "Save" [ref=e1]\n- text "Saved"\n'));
       });
+    });
+
+    group('focus', () {
+      Future<void> setLifecycle(WidgetTester tester, AppLifecycleState state) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'flutter/lifecycle',
+            const StringCodec().encodeMessage(state.toString()),
+            (_) {},
+          );
+
+      Future<String> snap({String? within, String? grep}) async =>
+          (await tapirSnapBuild(within: within, grep: grep))['snapshot']
+              as String;
+
+      Widget form({bool autofocus = true}) => MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              TextField(
+                autofocus: autofocus,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              const TextField(decoration: InputDecoration(labelText: 'Name')),
+            ],
+          ),
+        ),
+      );
+
+      testWidgets('marks the focused ref line and no other', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(form());
+        await tester.pump();
+
+        final String snapshot = await snap();
+
+        expect(
+          _lineFor(snapshot, 'Email'),
+          matches(r'\[ref=e\d+\] \[focused\]$'),
+        );
+        expect(_lineFor(snapshot, 'Name'), matches(r'\[ref=e\d+\]$'));
+        expect(snapshot, isNot(contains('parked')));
+      });
+
+      testWidgets('marks the surviving textbox when the focused one inside it '
+          'is collapsed', (WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                textField: true,
+                label: 'Outer',
+                child: const TextField(autofocus: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final String snapshot = await snap();
+
+        expect('[ref='.allMatches(snapshot), hasLength(1));
+        expect(_lineFor(snapshot, 'Outer'), contains('[focused]'));
+      });
+
+      testWidgets(
+        'parked focus gets one top line naming the node, and no ref is marked',
+        (WidgetTester tester) async {
+          addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+          await tester.pumpWidget(form());
+          await tester.pump();
+          await setLifecycle(tester, AppLifecycleState.inactive);
+          await tester.pump();
+
+          final String snapshot = await snap();
+
+          expect(
+            snapshot.split('\n').first,
+            '# parked focus: "Email" (a key press gives it back)',
+          );
+          expect('parked focus'.allMatches(snapshot), hasLength(1));
+          expect(snapshot, isNot(contains('[focused]')));
+
+          final String ref = RegExp(r'"Name" \[ref=(\w+)\]')
+              .firstMatch(snapshot)!
+              .group(1)!;
+          expect(await snap(within: ref), isNot(contains('parked')));
+          expect(await snap(grep: 'no such label'), isEmpty);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
+
+      testWidgets(
+        'an inactive window with nothing focused leaves the text as it was',
+        (WidgetTester tester) async {
+          addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+          await tester.pumpWidget(form(autofocus: false));
+          await tester.pump();
+          final String active = await snap();
+          await setLifecycle(tester, AppLifecycleState.inactive);
+          await tester.pump();
+
+          expect(await snap(), active);
+          expect(active, isNot(contains('focus')));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
     });
 
     group('ref bindings', () {

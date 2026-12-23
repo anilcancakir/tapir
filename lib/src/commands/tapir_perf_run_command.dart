@@ -1268,8 +1268,10 @@ final class _DowelPerfRunDriver implements PerfRunDriver {
       final int code = await HotRestartCommand().handle(
         DowelContext.bare(MapInput(const <String, dynamic>{}), output),
       );
-      if (code != 0) {
-        throw PerfRunException('hot restart failed: ${output.content.trim()}');
+      // 75 is a restart whose outcome is unknown so far; the longer wait for a
+      // new boot id below settles it.
+      if (code != 0 && code != DowelCommand.exitTryAgain) {
+        throw PerfRunException('hot restart failed:${output.content.trim()}');
       }
       await awaitTapirBoot(
         _client,

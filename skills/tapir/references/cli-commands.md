@@ -110,6 +110,8 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 
 `fill`, `type` and `clear` refuse a ref that is a button, checkbox, radio, switch, slider or link (`ref eN is a <role>, not a text field`).
 
+`press_key` works while the window is behind another: `Pressed Enter (gave focus back to "Email")`. `(no widget consumed the key; it went to "...")` is not a failure and exits 0, since a shortcut can act without consuming the key; take a `tapir:snap` to see the effect.
+
 ### Form controls and scroll
 
 ```bash

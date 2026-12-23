@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:ui' show CheckedState, FlutterView;
+import 'dart:ui' show CheckedState, FlutterView, Tristate;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -13,6 +13,7 @@ import '../ref_registry.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
+import '../utils/key_press.dart';
 import '../utils/snapshot_diff.dart';
 import '../utils/tap_owner.dart';
 import '../utils/viewport_visibility.dart';
@@ -56,7 +57,11 @@ import '../utils/viewport_visibility.dart';
 ///
 /// A ref-bearing line outside the viewport ends with ` [offscreen]`, and one
 /// whose centre another widget covers ends with ` [occluded]`; a healthy
-/// screen carries neither.
+/// screen carries neither. ` [focused]`, before either, marks the ref that
+/// holds primary focus. While the app is inactive and Flutter has parked
+/// focus, no ref does, and the text starts with one line naming the node:
+/// `# parked focus: "Email" (a key press gives it back)`. A `within` or `grep`
+/// walk answers about part of the screen and leaves that line out.
 ///
 /// When non-fatal render/build FlutterErrors have been captured (ParentDataWidget
 /// misuse, overflow, etc.), a `renderErrors` block is added so a silently-broken
@@ -181,6 +186,16 @@ Future<Map<String, dynamic>> tapirSnapBuild({
           );
         }
         owner.visitChildren(walkOwner);
+      }
+
+      if (pattern == null) {
+        final FocusNode? parked = parkedFocusNode();
+        if (parked != null) {
+          buffer.writeln(
+            '# parked focus: "${_escape(focusNodeLabel(parked))}" '
+            '(a key press gives it back)',
+          );
+        }
       }
 
       walkOwner(RendererBinding.instance.rootPipelineOwner);
@@ -582,6 +597,7 @@ void _emitNode({
         buffer.write(': "${_escape(value)}"');
       }
       buffer.write(' [ref=$token]');
+      if (_holdsFocus(node, data)) buffer.write(' [focused]');
       buffer.writeln(_visibilityMarker(renderObject, rect));
 
       // D2: the surviving textbox is the one `tapir:type` resolves. Annotate it
@@ -703,6 +719,29 @@ bool _isRenderDescendantOf(RenderObject renderObject, RenderObject ancestor) {
     current = current.parent;
   }
   return false;
+}
+
+/// Whether the line of [node] is the one that holds primary focus.
+///
+/// A textbox also answers for a textbox beneath it: that inner node is
+/// collapsed into this line (see `_emitNode`), and it is the one that carries
+/// the focused flag.
+bool _holdsFocus(SemanticsNode node, SemanticsData data) {
+  final SemanticsFlags flags = data.flagsCollection;
+  if (flags.isFocused == Tristate.isTrue) return true;
+  if (!flags.isTextField) return false;
+
+  bool focused = false;
+  bool visit(SemanticsNode child) {
+    final SemanticsFlags childFlags = child.getSemanticsData().flagsCollection;
+    focused = childFlags.isTextField && childFlags.isFocused == Tristate.isTrue;
+    if (!focused) child.visitChildren(visit);
+
+    return !focused;
+  }
+
+  node.visitChildren(visit);
+  return focused;
 }
 
 String? _roleFor(SemanticsData data) {

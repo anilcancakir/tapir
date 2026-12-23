@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tapir/src/commands/tapir_press_key_command.dart';
 
 class _StubContext extends DowelContext {
-  _StubContext({required DowelInput input, required DowelOutput output})
-    : _response = const {},
-      super.bare(input, output);
+  _StubContext({
+    required DowelInput input,
+    required DowelOutput output,
+    this._response = const {},
+  }) : super.bare(input, output);
 
   final Map<String, dynamic> _response;
   String? lastMethod;
@@ -103,6 +105,73 @@ void main() {
             contains('alt'),
             contains('meta'),
           ),
+        );
+      });
+
+      Future<String> summary(Map<String, dynamic> response) async {
+        final output = BufferedOutput();
+        final exit = await TapirPressKeyCommand().handle(
+          _StubContext(
+            input: MapInput(const {'key': 'Enter'}),
+            output: output,
+            response: response,
+          ),
+        );
+        expect(exit, equals(0));
+
+        return output.content;
+      }
+
+      test('a consumed press on a focused node prints as before', () async {
+        final healthy = await summary(const {
+          'ok': true,
+          'focus': {'node': 'Email', 'restored': false},
+          'consumed': true,
+        });
+
+        expect(healthy, equals(await summary(const {'ok': true})));
+      });
+
+      test('says when focus was given back', () async {
+        expect(
+          await summary(const {
+            'focus': {'node': 'Email', 'restored': true},
+            'consumed': true,
+          }),
+          contains('Pressed Enter (gave focus back to "Email")'),
+        );
+      });
+
+      test('says when no widget consumed the key, and where it went', () async {
+        final content = await summary(const {
+          'focus': {'node': 'Root Focus Scope', 'restored': false},
+          'consumed': false,
+        });
+
+        expect(
+          content,
+          contains(
+            'Pressed Enter (no widget consumed the key; '
+            'it went to "Root Focus Scope")',
+          ),
+        );
+        expect(
+          await summary(const {
+            'focus': {'node': null, 'restored': false},
+            'consumed': false,
+          }),
+          contains('(no widget consumed the key; nothing has focus)'),
+        );
+        expect(content, isNot(contains('nothing happened')));
+      });
+
+      test('says when the key has not reached the focus tree', () async {
+        expect(
+          await summary(const {
+            'focus': {'node': 'Email', 'restored': false},
+            'consumed': null,
+          }),
+          contains('the key has not reached the focus tree yet'),
         );
       });
 

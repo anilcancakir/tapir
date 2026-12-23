@@ -186,9 +186,7 @@ Map<String, dynamic>? frameProductionWarning() {
               'page to front (CDP Page.bringToFront) and retry before trusting '
               'this result.'
         : '$starved The window is hidden, minimised or occluded, or the '
-              'display is asleep, and tapir could not force frames. Bring the '
-              'window to front (for example '
-              '`osascript -e \'tell application "<App>" to activate\'`) and '
-              'retry before trusting this result.',
+              'display is asleep, and tapir could not force frames. Retry '
+              'before trusting this result.',
   };
 }

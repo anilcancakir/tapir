@@ -8,6 +8,20 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- **`tapir:press_key` says where the key went and whether a widget consumed it.** The response adds `focus: {node, restored}` and `consumed`, and the summary line names them when focus was given back or no widget consumed the key. `consumed: false` is worded as "no widget consumed the key", not as "nothing happened", because a shortcut can act without consuming; it is null when the key has not reached the focus tree. The exit code is unchanged. (`lib/src/utils/key_press.dart`, `lib/src/commands/tapir_press_key_command.dart`)
+- **`tapir:snap` shows where focus is.** The ref that holds primary focus is marked ` [focused]`, and `snapshot=diff` lists a focus move as a change. While the app is inactive and focus is parked, the text starts with `# parked focus: "Email" (a key press gives it back)` instead. A snapshot with neither is unchanged. (`lib/src/extensions/ext_snapshot.dart`, `lib/src/utils/snapshot_diff.dart`)
+
+### Changed
+
+- **The desktop `warnings` hint says to retry and no longer advises an `osascript` activation.** Raising the window takes focus from whoever is at the machine, and every call applies the frame wake again anyway. The CLI banner says the same. (`lib/src/utils/frame_sync.dart`, `lib/src/commands/frame_warning_output.dart`)
+- **`tapir:perf_run` keeps waiting when a hot restart has no verdict yet.** A `dowel` that confirms hot restarts exits 75 when Flutter has not answered in time; the run then waits for the new boot id instead of stopping. (`lib/src/commands/tapir_perf_run_command.dart`)
+
+### Fixed
+
+- **A key press reaches the focused widget while the window is behind another.** Flutter on desktop and web moves primary focus to the root scope while the app is not `resumed`, so `tapir:press_key` and the Escape of `tapir:reset_overlays` pressed into no widget and reported success. They now give focus back to the parked node first, with no lifecycle change and no window raised; focus cleared by the user with `unfocus()` stays cleared. (`lib/src/utils/key_press.dart`)
+
 ## [1.1.1] - 2026-12-07
 
 ### Fixed

@@ -1112,6 +1112,10 @@ Press a hardware key (optionally with modifiers). Delivers `KeyDownEvent` +
 would a real press. A single letter or digit presses the key that carries
 that character; text entry still goes through `tapir_type`.
 
+The window need not be in front. While the app is inactive, Flutter on desktop and web
+parks focus on the root scope; the tool gives it back to the parked node before the
+press, without a lifecycle change. Focus the user cleared with `unfocus()` stays cleared.
+
 ### Input schema
 
 | Parameter | Type | Required | Description |
@@ -1123,8 +1127,19 @@ that character; text entry still goes through `tapir_type`.
 
 ### Returns
 
-Success: `{ ok: true, key: "<label>" }`, plus the post-key snapshot unless `snapshot` is
-`none` or `includeSnapshot` is `false`.
+Success: `{ ok: true, key: "<label>", focus: { node, restored }, consumed }`, plus the
+post-key snapshot unless `snapshot` is `none` or `includeSnapshot` is `false`.
+
+| Field | Type | Description |
+|:---|:---|:---|
+| `focus.node` | string \| null | The node that had focus when the key went down: its semantics label, else its `debugLabel`, else its widget type. A scope (`Root Focus Scope`, say) means no widget had focus; null means nothing in the app has asked for focus yet, and Flutter drops the key. |
+| `focus.restored` | bool | `true` when focus was parked and this press gave it back to a widget. `false` when it was not parked, or when no widget had it before. |
+| `consumed` | bool \| null | `true` when a focus node between the focused one and the root, or an early key handler of the app, handled the key down (or threw, see `tapir_exceptions`). `false` when none did. `null` when the binding is holding the key back behind a real key press, so it has not reached the focus tree yet. |
+
+`consumed: false` says that no widget consumed the key, not that nothing happened: a
+handler can act and answer `ignored`, a text field stops the characters it takes from the
+input method without handling them, and `HardwareKeyboard` handlers are not counted. Read
+the snapshot for the effect. The modifiers and the key up are not part of the reading.
 
 ### Example call
 
@@ -1535,6 +1550,12 @@ A ref line may end with ` [offscreen]` (the widget lies outside the viewport) an
 ` [occluded]` (a hit test at its centre reaches something painted above it), after
 `[ref=e<N>]`. Both are absent on a healthy screen. An offscreen node is never probed for
 occlusion, and a node with no area carries neither marker.
+
+The ref that holds primary focus is marked ` [focused]`, before those two. While the app is
+inactive on desktop or web Flutter parks focus, so no ref is marked and the document starts
+with a comment line naming the node instead:
+`# parked focus: "Email" (a key press gives it back)`. A `within` or `grep` read leaves the
+line out, and so does an app where no widget had focus.
 
 A merged node whose centre is not on its own control also gets an indented
 `tapOwner: {"x":..,"y":..,"w":..,"h":..}` sub-line (the control's rect); a `tapir_tap` on that

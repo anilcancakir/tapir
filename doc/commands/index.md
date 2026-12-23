@@ -68,7 +68,7 @@ Keyboard-shaped actions. `tapir:type` emits a character sequence; `tapir:press_k
 |:---------|:-------------|:-----------|:--------------|
 | `tapir:type` | Type text into a focused widget by ref token. | connected | ext.tapir.type |
 | [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field by ref in one call (retries once on a stale handle). | connected | ext.tapir.fill |
-| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. | connected | ext.tapir.press_key |
+| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. The window need not be in front: parked focus is given back first. The summary adds what the press met when that is worth knowing: `Pressed Enter (gave focus back to "Email")`, `Pressed F5 (no widget consumed the key; it went to "Email")`. The exit code stays 0, since a shortcut can act without consuming the key. | connected | ext.tapir.press_key |
 | `tapir:clear` | Empty the text content of the focused widget by ref. | connected | ext.tapir.clear |
 | `tapir:select_option` | Select an option in a DropdownButton by ref token (calls its `onChanged`). | connected | ext.tapir.select_option |
 | `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio by ref, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |

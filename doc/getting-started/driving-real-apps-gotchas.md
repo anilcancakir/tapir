@@ -187,8 +187,8 @@ not specific to a browser tab.
   macOS with the window hidden. The app's own lifecycle observers see `resumed`.
 - If a response still carries a `warnings` block, tapir could not force frames
   (`--dart-define=TAPIR_FORCE_FRAMES=false`, a `detached` app, a wake that
-  produced no frame, or any hidden web tab). Bring the
-  window to front and retry.
+  produced no frame, or any hidden web tab). Retry; if
+  the block stays, remove that cause.
 - An asleep macOS display can still starve frames; `caffeinate -u -t 3` wakes it
   (unverified for tapir). See [Frame production](../reference/frame-production.md).
 

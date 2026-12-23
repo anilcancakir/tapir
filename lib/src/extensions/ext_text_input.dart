@@ -290,7 +290,7 @@ final class TextFieldTarget {
 
     return textTarget(
       match: match,
-      label: _semanticsLabelFor(renderObject),
+      label: semanticsLabelFor(renderObject),
       rect: renderObject.localToGlobal(Offset.zero) & renderObject.size,
     );
   }
@@ -356,26 +356,6 @@ String? _nonTextControlRole(SemanticsNode node) {
   if (flags.isSlider) return 'slider';
   if (flags.isLink) return 'link';
   if (flags.isButton || flags.isExpanded != Tristate.none) return 'button';
-
-  return null;
-}
-
-/// The label of the semantics node [renderObject] contributes to, climbing
-/// to the node a merge folds it into; null when it has none.
-String? _semanticsLabelFor(RenderObject renderObject) {
-  RenderObject? current = renderObject;
-  while (current != null) {
-    SemanticsNode? node = current.debugSemantics;
-    if (node != null) {
-      while (node!.isMergedIntoParent && node.parent != null) {
-        node = node.parent;
-      }
-      final String label = node.getSemanticsData().label;
-
-      return label.isEmpty ? null : label;
-    }
-    current = current.parent;
-  }
 
   return null;
 }
@@ -537,7 +517,7 @@ Future<String?> _writeText(EditableTextState state, String text) async {
 /// than silently emitting a no-op, and [StateError] when the binding has no
 /// key data handler to deliver to.
 @visibleForTesting
-Future<void> pressKey({
+Future<KeyPressReport> pressKey({
   required String key,
   List<String> modifiers = const <String>[],
 }) async {
@@ -549,7 +529,7 @@ Future<void> pressKey({
     );
   }
 
-  deliverKeyPress(
+  return deliverKeyPress(
     logical: resolved.logical,
     physical: resolved.physical,
     character: resolved.character,
@@ -783,8 +763,12 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
 ///
 /// Response (success, default):
 /// ```json
-/// { "ok": true, "key": "Enter", "snapshot": "<yaml>" }
+/// { "ok": true, "key": "Enter",
+///   "focus": {"node": "Email", "restored": false},
+///   "consumed": true, "snapshot": "<yaml>" }
 /// ```
+/// `focus` and `consumed` are the fields of [KeyPressReport], which states
+/// what each one does and does not prove.
 Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
   String method,
   Map<String, String> params,
@@ -800,7 +784,7 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
 
     final List<String> modifiers = _parseModifiers(params['modifiers']);
 
-    await runPerfInteraction<void>(
+    final KeyPressReport report = await runPerfInteraction<KeyPressReport>(
       'press_key',
       key,
       () => pressKey(key: key, modifiers: modifiers),
@@ -821,11 +805,12 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
     final Map<String, dynamic> payload = <String, dynamic>{
       'ok': true,
       'key': key,
+      'focus': report.focusJson,
+      'consumed': report.consumed,
     };
     // Snapshot build needs a live widget tree; in headless test contexts
     // (plain `test()` with no `pumpWidget`) the walk produces an empty
-    // YAML and we omit the embed so the existing back-compat shape
-    // `{ok, key}` survives verbatim.
+    // YAML, so the embed is left out.
     if (WidgetsBinding.instance.rootElement != null) {
       try {
         payload.addAll(await snapshotForAction(params));

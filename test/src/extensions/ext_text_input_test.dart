@@ -1602,6 +1602,164 @@ void main() {
     });
   });
 
+  group('tapirPressKeyHandler focus and consumed', () {
+    // Desktop: on the default Android variant focus ignores the lifecycle.
+    final TargetPlatformVariant desktop = TargetPlatformVariant.only(
+      TargetPlatform.macOS,
+    );
+
+    Future<void> setLifecycle(WidgetTester tester, AppLifecycleState state) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/lifecycle',
+          const StringCodec().encodeMessage(state.toString()),
+          (_) {},
+        );
+
+    Future<void> deactivate(WidgetTester tester) async {
+      addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+      await setLifecycle(tester, AppLifecycleState.inactive);
+    }
+
+    Future<Map<String, dynamic>> press(WidgetTester tester, String key) async {
+      final future = tapirPressKeyHandler(
+        'ext.tapir.press_key',
+        <String, String>{'key': key, 'includeSnapshot': 'false'},
+      );
+      bool done = false;
+      unawaited(future.whenComplete(() => done = true));
+      // Pumps with a duration so the handler's frame waits complete
+      // whichever frame they land on.
+      for (int i = 0; i < 20 && !done; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      return jsonDecode((await future).result!) as Map<String, dynamic>;
+    }
+
+    testWidgets(
+      'an inactive window gives focus back to the parked node and presses it',
+      (WidgetTester tester) async {
+        final List<KeyEvent> heard = <KeyEvent>[];
+        final FocusNode node = FocusNode(debugLabel: 'recorder');
+        addTearDown(node.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Focus(
+              focusNode: node,
+              onKeyEvent: (FocusNode _, KeyEvent event) {
+                heard.add(event);
+
+                return KeyEventResult.handled;
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        node.requestFocus();
+        await tester.pump();
+        await deactivate(tester);
+        expect(FocusManager.instance.primaryFocus, isNot(node));
+
+        final Map<String, dynamic> decoded = await press(tester, 'Enter');
+
+        expect(heard.whereType<KeyDownEvent>(), hasLength(1));
+        expect(decoded['focus'], <String, dynamic>{
+          'node': 'recorder',
+          'restored': true,
+        });
+        expect(decoded['consumed'], isTrue);
+        expect(tester.binding.lifecycleState, AppLifecycleState.inactive);
+      },
+      variant: desktop,
+    );
+
+    testWidgets('a user unfocus is left alone, while active and once parked', (
+      WidgetTester tester,
+    ) async {
+      final List<KeyEvent> heard = <KeyEvent>[];
+      final FocusNode node = FocusNode(debugLabel: 'recorder');
+      addTearDown(node.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            focusNode: node,
+            onKeyEvent: (FocusNode _, KeyEvent event) {
+              heard.add(event);
+
+              return KeyEventResult.handled;
+            },
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+      node.requestFocus();
+      await tester.pump();
+      node.unfocus();
+      await tester.pump();
+      final FocusNode? scope = FocusManager.instance.primaryFocus;
+      expect(scope, isA<FocusScopeNode>());
+
+      final Map<String, dynamic> active = await press(tester, 'Escape');
+      expect(FocusManager.instance.primaryFocus, scope);
+      expect((active['focus'] as Map<String, dynamic>)['restored'], isFalse);
+
+      await deactivate(tester);
+      final Map<String, dynamic> parked = await press(tester, 'Escape');
+      expect(FocusManager.instance.primaryFocus, scope);
+      expect((parked['focus'] as Map<String, dynamic>)['restored'], isFalse);
+      expect(heard, isEmpty);
+    }, variant: desktop);
+
+    testWidgets(
+      'an app where nothing was ever focused reports no restored node',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(const SizedBox.expand());
+        await tester.pump();
+
+        final Map<String, dynamic> active = await press(tester, 'Escape');
+        expect(active['focus'], <String, dynamic>{
+          'node': null,
+          'restored': false,
+        });
+        expect(active['consumed'], isFalse);
+
+        await deactivate(tester);
+        final Map<String, dynamic> parked = await press(tester, 'Escape');
+        expect(parked['focus'], <String, dynamic>{
+          'node': 'Root Focus Scope',
+          'restored': false,
+        });
+        expect(parked['consumed'], isFalse);
+      },
+      variant: desktop,
+    );
+
+    testWidgets('names the focused field by its semantics label', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: TextField(
+              autofocus: true,
+              decoration: InputDecoration(labelText: 'Email'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final Map<String, dynamic> decoded = await press(tester, 'F5');
+
+      expect(decoded['focus'], <String, dynamic>{
+        'node': 'Email',
+        'restored': false,
+      });
+      semantics.dispose();
+    });
+  });
+
   group('tapirPressKeyHandler snapshot-in-response', () {
     testWidgets('embeds snapshot field in success response by default', (
       WidgetTester tester,

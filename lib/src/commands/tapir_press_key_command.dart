@@ -70,8 +70,39 @@ class TapirPressKeyCommand extends DowelCommand {
     if (includeSnapshot) {
       ctx.output.writeln(jsonEncode(response));
     } else {
-      emitEnvelope(ctx, response, () => ctx.output.success('Pressed $key'));
+      emitEnvelope(
+        ctx,
+        response,
+        () => ctx.output.success('Pressed $key${_note(response)}'),
+      );
     }
     return 0;
+  }
+
+  /// What the summary adds when the press met something other than a focused
+  /// widget that took it; empty on a healthy run.
+  ///
+  /// It never says that nothing happened: a shortcut can act without
+  /// consuming the key.
+  String _note(Map<String, dynamic> response) {
+    final focus = response['focus'] as Map<String, dynamic>?;
+    if (focus == null) return '';
+
+    final node = focus['node'];
+    final restored = focus['restored'] == true;
+    final notes = <String>[
+      if (restored) 'gave focus back to "$node"',
+      if (response['consumed'] == false) ...[
+        'no widget consumed the key',
+        if (node == null)
+          'nothing has focus'
+        else if (!restored)
+          'it went to "$node"',
+      ],
+      if (response['consumed'] == null)
+        'the key has not reached the focus tree yet',
+    ];
+
+    return notes.isEmpty ? '' : ' (${notes.join('; ')})';
   }
 }

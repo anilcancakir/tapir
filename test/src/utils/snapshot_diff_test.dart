@@ -83,6 +83,38 @@ void main() {
       );
     });
 
+    test('a focus move shows as a change on both refs', () {
+      final String previous = _snap(<String>[
+        '- textbox "Email" [ref=e1] [focused]',
+        '- textbox "Name" [ref=e2] [offscreen]',
+      ]);
+      final String current = _snap(<String>[
+        '- textbox "Email" [ref=e1]',
+        '- textbox "Name" [ref=e2] [focused] [offscreen]',
+      ]);
+
+      expect(
+        diffSnapshots(previous, current),
+        equals(
+          '- - textbox "Email" [ref=e1] [focused]\n'
+          '+ - textbox "Email" [ref=e1]\n'
+          '- - textbox "Name" [ref=e2] [offscreen]\n'
+          '+ - textbox "Name" [ref=e2] [focused] [offscreen]\n'
+          '(4 of 2 lines changed)',
+        ),
+      );
+    });
+
+    test('a visibility change on a focused ref is still not a change', () {
+      expect(
+        diffSnapshots(
+          _snap(<String>['- textbox "Email" [ref=e1] [focused]']),
+          _snap(<String>['- textbox "Email" [ref=e1] [focused] [occluded]']),
+        ),
+        equals('(0 of 1 lines changed)'),
+      );
+    });
+
     test(
       'a changed value alongside a marker change reports the whole line',
       () {

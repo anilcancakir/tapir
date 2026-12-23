@@ -99,6 +99,15 @@ A ref line may end with ` [offscreen]` and/or ` [occluded]` after `[ref=eN]`:
 
 `[offscreen]` means the widget lies outside the viewport (scroll it into view with `tapir:scroll --intoView`). `[occluded]` means a hit test at its centre reaches a widget painted above it, such as a dialog or an overlay (dismiss that first). A healthy screen prints neither, so the output is unchanged. An offscreen node is never probed for occlusion, and a node with no area carries neither marker.
 
+The ref that holds primary focus is marked ` [focused]`, before those two, and `--snapshot=diff` lists a focus move as a change on both refs. While the app is inactive (its window is behind another) Flutter on desktop and web parks focus, so no ref is marked and the first line names the node that [`tapir:press_key`](index.md#inputs) would give it back to:
+
+```yaml
+# parked focus: "Email" (a key press gives it back)
+- textbox "Email" [ref=e1]
+```
+
+The line is a YAML comment. It is absent when no widget had focus, and from a `--within` or `--grep` read.
+
 A merged node (a `MergeSemantics` boundary) whose centre is not on its own control gets one more indented sub-line, `tapOwner: {"x":656.0,"y":536.0,"w":120.0,"h":40.0}`: the control's rect in logical pixels. A tap on that ref goes to that control (see [`tapir:tap`](tapir-tap.md)) unless the object says `"retargets":false` (several candidates, or the control is covered or off screen), and `"centreHandled":true` means the centre has a tap handler of its own that `--no-retarget` would tap. The line is absent on every other node (#60).
 
 When `--includeEnrichers` is set, each entry gains indented lines contributed by the registered enrichers (see [Enricher fragments](#enricher-fragments)).

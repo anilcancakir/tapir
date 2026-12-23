@@ -334,6 +334,44 @@ void main() {
       expect(heard, <LogicalKeyboardKey>[LogicalKeyboardKey.escape]);
     });
 
+    testWidgets('its Escape reaches the parked node of an inactive window', (
+      tester,
+    ) async {
+      Future<void> setLifecycle(AppLifecycleState state) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'flutter/lifecycle',
+            const StringCodec().encodeMessage(state.toString()),
+            (_) {},
+          );
+      addTearDown(() => setLifecycle(AppLifecycleState.resumed));
+      final List<LogicalKeyboardKey> heard = <LogicalKeyboardKey>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            autofocus: true,
+            onKeyEvent: (FocusNode node, KeyEvent event) {
+              if (event is KeyDownEvent) heard.add(event.logicalKey);
+
+              return KeyEventResult.handled;
+            },
+            child: const Text('idle'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await setLifecycle(AppLifecycleState.inactive);
+
+      await tester.runAsync(
+        () => tapirResetOverlaysHandler(
+          'ext.tapir.reset_overlays',
+          const <String, String>{},
+        ),
+      );
+
+      expect(heard, <LogicalKeyboardKey>[LogicalKeyboardKey.escape]);
+      expect(tester.binding.lifecycleState, AppLifecycleState.inactive);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     testWidgets(
       'with no key data handler the Escape layer reports escaped=false '
       'and the reset still succeeds',

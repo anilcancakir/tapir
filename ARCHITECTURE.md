@@ -69,6 +69,8 @@ A tap (the other pointer and text verbs follow the same path):
 5. The handler dispatches the event, settles two frames through `awaitFramesOrTimeout`, and reads the result back into an `effect` block: `lib/src/utils/effect_report.dart`
 6. `snapshotForAction` attaches a snapshot as the `snapshot` param asks, and `tapirResult` stamps the per-call diagnostics: `lib/src/extensions/ext_snapshot.dart:snapshotForAction`, `lib/src/utils/tapir_response.dart:tapirResult`
 
+A key press (`press_key`, and the Escape of `reset_overlays`) targets no ref, so a focus step takes the place of steps 3 and 4 of a tap: when primary focus sits on the root scope, where Flutter parks it while the app is inactive, the root scope is asked for focus and hands it to the node it remembers, with no lifecycle message sent. The press then goes through `onKeyData`, and a temporary early and late handler pair, removed in a `finally`, reads whether a focus node consumed it: `lib/src/utils/key_press.dart:deliverKeyPress`. `parkedFocusNode` in the same file gives `tapir:snap` its parked-focus line.
+
 Frame production is off (hidden web tab):
 
 1. The in-app wake is never attempted on web, because a hidden tab withholds `requestAnimationFrame`: `lib/src/utils/frame_sync.dart:ensureFramesProduced`
@@ -102,7 +104,7 @@ Hot reload:
 
 | To change | Touch | Also check |
 |:-----------|:-------|:------------|
-| The snapshot line format or a merged-node rule | `ext_snapshot.dart`, `ext_observe.dart` | They list nodes in separate walks, so a rule in one needs the other; `utils/snapshot_diff.dart` parses the `[ref=eN]` lines; both print `tapOwner` through `tapOwnerBounds` in `utils/tap_owner.dart` |
+| The snapshot line format or a merged-node rule | `ext_snapshot.dart`, `ext_observe.dart` | They list nodes in separate walks, so a rule in one needs the other; `utils/snapshot_diff.dart` parses the `[ref=eN]` lines and their trailing markers; both print `tapOwner` through `tapOwnerBounds` in `utils/tap_owner.dart` |
 | Which field a ref writes | `ext_text_input.dart` | `ext_fill.dart` shares `resolveTextFieldTarget` and `refuseNonTextRef` |
 | A gate precondition or the hit probe | `utils/actionability_gate.dart`, `utils/viewport_visibility.dart` | `probeHitAt` also feeds `ext_snapshot.dart` (`[occluded]`), `ext_observe.dart` (`occluded`) and `tap_owner.dart`; both `defunct` reasons are frozen text, like the others |
 | An error type or its code | `utils/error_envelope.dart` | `type` is a closed set that `doc/reference/actionability-gate.md` and `skills/tapir/` list; the gate's reasons map to a type in `fromActionabilityReason` |
