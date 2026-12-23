@@ -121,6 +121,7 @@ void main() {
     }
 
     test('--reset needs no size and reaches the CDP check', () async {
+      StateFile.debugHomeOverride = tempDir.path;
       final output = BufferedOutput();
       final ctx = _StubContext(
         input: MapInput(const {'reset': true}),
