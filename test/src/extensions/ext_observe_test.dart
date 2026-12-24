@@ -1237,7 +1237,7 @@ void main() {
     });
   });
 
-  group('extTapirObserveHandler — tooltip names and control state', () {
+  group('extTapirObserveHandler, tooltip names and control state', () {
     setUp(() {
       RefRegistry.resetForTesting();
       TapirPlugin.enrichers.clear();

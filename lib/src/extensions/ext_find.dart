@@ -444,7 +444,7 @@ List<_Match> _matchesByKey(String value) {
 
     final SemanticsNode? node = _wrappedNode(bare.renderObject!);
     final SemanticsNode? role =
-        node ?? _nodeOwnerAbove(bare.renderObject!)?.debugSemantics;
+        node ?? semanticsOwnerAbove(bare.renderObject!)?.debugSemantics;
     matches.add(
       _Match(
         entry: _withNode(bare, node),
@@ -527,7 +527,7 @@ List<_Match> _matchesFromTexts(
   final List<_Match> matches = <_Match>[];
   final Set<Element> targets = <Element>{};
   for (final Element text in texts) {
-    final RenderObject? owner = _nodeOwnerAbove(text.renderObject);
+    final RenderObject? owner = semanticsOwnerAbove(text.renderObject);
     final SemanticsNode? node = owner?.debugSemantics;
     final bool interactive = node != null && _isControl(node);
     final Element? control = owners[owner];
@@ -583,7 +583,7 @@ bool _isControl(SemanticsNode node) {
 }
 
 /// The nearest render object at or above [render] that owns a semantics node.
-RenderObject? _nodeOwnerAbove(RenderObject? render) {
+RenderObject? semanticsOwnerAbove(RenderObject? render) {
   RenderObject? owner = render;
   while (owner != null && owner.debugSemantics == null) {
     owner = owner.parent;
@@ -717,7 +717,7 @@ Element? _findElementByTextContains(String needle, {Element? from}) {
   return found;
 }
 
-/// Substring variant of [_findSemanticsNodeByLabelWithCount] — matches the
+/// Substring variant of [_findSemanticsNodeByLabelWithCount]: matches the
 /// first node whose [ownSemanticsName] contains [needle] as a substring.
 SemanticsNode? _findSemanticsNodeByLabelContains(
   String needle, {

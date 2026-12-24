@@ -1271,7 +1271,7 @@ final class _DowelPerfRunDriver implements PerfRunDriver {
       // 75 is a restart whose outcome is unknown so far; the longer wait for a
       // new boot id below settles it.
       if (code != 0 && code != DowelCommand.exitTryAgain) {
-        throw PerfRunException('hot restart failed:${output.content.trim()}');
+        throw PerfRunException('hot restart failed: ${output.content.trim()}');
       }
       await awaitTapirBoot(
         _client,

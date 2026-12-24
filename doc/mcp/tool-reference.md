@@ -540,10 +540,11 @@ error"`. A `PlatformDispatcher.onError` the app sets later replaces tapir's.
 
 Dispatch: `ext.tapir.fill`
 
-Fill a text field by ref in one call: focus, clear, type, settle. Composes the gated
-`ext.tapir.focus`, `ext.tapir.clear`, and `ext.tapir.type` handlers (so the actionability
-gate, IME focus, and `onChanged`/validator firing all run) and retries the whole sequence
-once when the ref goes stale mid-fill. Replaces the manual focus + clear + type dance.
+Fill a text field by ref in one call: gate, focus, clear, type, settle. The actionability
+gate runs once, before the first change, so a refused fill leaves the field's value and the
+focus as they were; `onChanged` and the validators fire as they do for `tapir_type`. The
+whole sequence is retried once when the ref goes stale mid-fill. Replaces the manual focus +
+clear + type dance.
 
 ### Input schema
 
@@ -561,8 +562,8 @@ once when the ref goes stale mid-fill. Replaces the manual focus + clear + type 
 ### Returns
 
 Success: `{ ref, text, filled: true, effect }` plus an optional `snapshot` (YAML) and, when
-the gate could not confirm the target receives the event, the `checks` block of its type
-step (see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)):
+the gate could not confirm the target receives the event, its `checks` block
+(see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)):
 a fill whose receives-events check was `indeterminate` or `skipped` no longer reads as a clean
 pass. The
 `effect` block is `{kind: "text", verified, value, target}`: `value` is read after the
@@ -571,8 +572,9 @@ and `target` is `{matchKind: "overlap"|"nearest"|"element", label, rect}`, which
 written. A label or static-text handle keeps the `nearest` fallback; read `target` when
 `matchKind` is `nearest`. A ref whose node is an interactive non-text control (button,
 checkbox, radio, switch, slider, link) is refused with `ref eN is a <role>, not a text
-field`. On a permanently stale handle (after the single retry) the response is a typed
-`stale` error envelope.
+field`, and so is a `text=` selector that names one text inside such a control. On a
+permanently stale handle (after the single retry) the response is a typed `stale` error
+envelope.
 
 ### Example call
 

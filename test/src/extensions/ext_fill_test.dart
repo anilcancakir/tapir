@@ -520,6 +520,107 @@ void main() {
     );
   });
 
+  group('tapirFillHandler, refused, leaves the field as it was:', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final (String state, bool enabled, String reason)
+        in <(String, bool, String)>[
+          ('disabled', false, 'not enabled'),
+          ('covered', true, 'obscured by other widget'),
+        ]) {
+      testWidgets(state, (WidgetTester tester) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        final TextEditingController email = TextEditingController(text: 'old');
+        final FocusNode focus = FocusNode();
+        addTearDown(email.dispose);
+        addTearDown(focus.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Stack(
+                children: <Widget>[
+                  TextField(
+                    controller: email,
+                    focusNode: focus,
+                    enabled: enabled,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+                  if (enabled)
+                    const Positioned.fill(
+                      child: ExcludeSemantics(
+                        child: ColoredBox(color: Color(0xFF000000)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final response = await _drive(
+          tester,
+          tapirFillHandler('ext.tapir.fill', <String, String>{
+            'ref': 'text=Email',
+            'text': 'new',
+            'includeSnapshot': 'false',
+          }),
+        );
+
+        expect(
+          parseMessageFromErrorDetail(response.errorDetail ?? ''),
+          contains(reason),
+        );
+        expect(email.text, 'old');
+        expect(focus.hasFocus, isFalse);
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('named by a text inside a tile that holds a button', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      final TextEditingController search = TextEditingController(text: 'old');
+      addTearDown(search.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                TextField(controller: search),
+                ListTile(
+                  title: const Text('Email'),
+                  subtitle: const Text('Work'),
+                  onTap: () {},
+                  trailing: IconButton(
+                    onPressed: () {},
+                    icon: const Icon(Icons.edit),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final response = await _drive(
+        tester,
+        tapirFillHandler(
+          'ext.tapir.fill',
+          _quietParams('text=Email', 'a@x.com'),
+        ),
+      );
+
+      expect(
+        parseMessageFromErrorDetail(response.errorDetail ?? ''),
+        contains('is a button, not a text field'),
+      );
+      expect(search.text, 'old');
+      semantics.dispose();
+    });
+  });
+
   group('tapirFillHandler until', () {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);

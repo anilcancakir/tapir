@@ -254,24 +254,14 @@ void main() {
       expect(debugTesterStateFile!.existsSync(), isFalse);
     });
 
-    testWidgets('ignores the file of an earlier process', (tester) async {
-      addTearDown(tester.view.reset);
-      debugIsFlutterTesterOverride = true;
-      debugTesterEvaluate = (String e) async => _applyTo(tester, e);
-      await _finish(tester, setTesterView(width: 375, height: 812, dpr: 2));
-      final Map<String, dynamic> saved = jsonDecode(
-        debugTesterStateFile!.readAsStringSync(),
-      ) as Map<String, dynamic>;
-      debugTesterStateFile!.writeAsStringSync(
-        jsonEncode(<String, dynamic>{...saved, 'process': 'another run'}),
+    test('keeps the file where flutter deletes it with the run', () {
+      expect(
+        testerStateFile(<String>[
+          '--run-forever',
+          '--flutter-assets-dir=/tmp/flutter_tester.x/build',
+        ]).path,
+        '/tmp/flutter_tester.x/build/tapir_view.json',
       );
-      resetTesterViewForTesting();
-      tester.view.reset();
-
-      restoreTesterView();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(tester.view.physicalSize, const Size(2400, 1800));
     });
 
     testWidgets('does nothing in any other process', (tester) async {
@@ -353,6 +343,28 @@ void main() {
   });
 
   group('evaluateInDartUi()', () {
+    test('gives up on a service that never answers the connection', () async {
+      final ServerSocket server = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(server.close);
+      server.listen((Socket socket) => addTearDown(socket.destroy));
+
+      await expectLater(
+        evaluateInDartUi(
+          serviceUri: Uri.parse('ws://127.0.0.1:${server.port}/s3cr3t=/ws'),
+          isolateId: 'isolates/7',
+          expression: 'probe()',
+          timeout: const Duration(milliseconds: 50),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (StateError e) => '$e',
+            'text',
+            allOf(contains('TimeoutException'), isNot(contains('s3cr3t'))),
+          ),
+        ),
+      );
+    });
+
     late List<Map<String, dynamic>> requests;
     setUp(() => requests = <Map<String, dynamic>>[]);
 

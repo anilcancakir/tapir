@@ -120,7 +120,7 @@ All run the actionability gate and accept `snapshot`, `includeSnapshot` (default
 
 ### tapir_fill
 
-`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`, `until`, `untilTimeoutMs` (a write with `verified: false` does not wait and adds neither key). Focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate of its type step could not confirm the target.
+`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`, `until`, `untilTimeoutMs` (a write with `verified: false` does not wait and adds neither key). Gate, focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. A fill the gate refuses leaves the field's value as it was. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate could not confirm the target.
 
 `effect` is `{kind: "text", verified, value, target: {matchKind, label, rect}}`. `value` is read after the settle, so a formatter or echo that reverts the write gives `verified: false`. `matchKind` is `overlap`, `nearest` or `element`; on `nearest` the ref overlapped no field and the nearest one was written. A ref that is a button, checkbox, radio, switch, slider or link is refused with `ref eN is a <role>, not a text field`.
 

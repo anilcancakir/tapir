@@ -4,7 +4,7 @@ Focus, clear, type, and settle a text field in a single call.
 
 `tapir:fill` promotes the manual focus + clear + type + settle + stale-retry dance into one first-class command, so an agent no longer re-discovers the sequence (and its frame-await + retry subtleties) on every form.
 
-Internally `tapir:fill` composes the existing gated `ext.tapir.focus`, `ext.tapir.clear`, and `ext.tapir.type` handlers verbatim, so it inherits the full 6-step actionability gate, IME focus, `onChanged` / form-validator firing (via `userUpdateTextEditingValue`), and post-action snapshot semantics. It re-resolves the ref before each attempt and retries the whole sequence once if the ref goes stale mid-fill.
+Internally `tapir:fill` runs the full 6-step actionability gate once, before the first change, and then focuses the field and hands it to the `ext.tapir.clear` and `ext.tapir.type` handlers, with their `onChanged` / form-validator firing (via `userUpdateTextEditingValue`) and post-action snapshot semantics. A fill the gate refuses leaves the field's value and the focus as they were. It re-resolves the ref before each attempt and retries the whole sequence once if the ref goes stale mid-fill.
 
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)
@@ -42,8 +42,8 @@ dart run tapir tapir:fill (--find=<label> | --find-key=<key> | --ref=<eN|qN>) --
 | `--text` | string | (none) | yes (`mandatory: true`) | Value to set. Replaces existing content. Pass an empty string to clear the field. |
 | `--includeSnapshot` | flag | `false` | no | Embed the post-fill snapshot YAML in the response. |
 | `--snapshot` | `full`, `diff` or `none` | (none) | no | Print the post-fill snapshot after the one-line summary and override `--includeSnapshot`. `diff` prints only the lines the fill changed since your last unfiltered snapshot (a `tapir:snap` or an earlier action), as `- old` then `+ new` per changed row, with a `(K of N lines changed)` footer; with no baseline yet it prints the full text. Over MCP this is the `snapshot` enum on `tapir_fill`. |
-| `--checkStable` | flag | `true` | no | Run the Stable (2-frame rect-unchanged) actionability gate during the type step. |
-| `--checkReceivesEvents` | flag | `true` | no | Run the Receives-Events (front-most hit-test) actionability gate during the type step. |
+| `--checkStable` | flag | `true` | no | Run the Stable (2-frame rect-unchanged) check of the actionability gate. |
+| `--checkReceivesEvents` | flag | `true` | no | Run the Receives-Events (front-most hit-test) check of the actionability gate. |
 | `--until` | string | (none) | no | After a fill that stuck, wait for a `Text` with exactly this value on the active route (a validation message, a search result); exit `1` when it does not appear. Same rules as [`tapir:tap --until`](tapir-tap.md#waiting-for-the-result). |
 | `--untilTimeoutMs` | int | `3000` | no | Timeout in milliseconds for `--until`. |
 
@@ -68,7 +68,7 @@ Fill not verified: e7 holds "12", not the text that was typed ("12abc")
 
 With `--includeSnapshot` or `--json` the JSON envelope is printed and the exit code stays `0`; read `effect.verified` and `effect.value` yourself. With `--until` the exit code is `1` in every output mode. A fill that did not stick does not wait for the `--until` text: this error is the only one, and the response carries neither `untilMatched` nor `alreadyPresent`.
 
-**A gate that could not confirm.** The gate runs in the type step, and the response carries that step's `checks` block whenever the receives-events check was `indeterminate` or `skipped` (see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)). A clean response has no `checks` key, so its presence is the signal; read it together with `effect`. The default CLI summary omits `checks`: pass `--json` to print the full response, or `--includeSnapshot` (without `--snapshot`, which disables that flag) to print the envelope.
+**A gate that could not confirm.** The response carries the gate's `checks` block whenever the receives-events check was `indeterminate` or `skipped` (see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)). A clean response has no `checks` key, so its presence is the signal; read it together with `effect`. The default CLI summary omits `checks`: pass `--json` to print the full response, or `--includeSnapshot` (without `--snapshot`, which disables that flag) to print the envelope.
 
 **Success envelope (`--includeSnapshot` on):**
 
@@ -144,4 +144,4 @@ dart run tapir tapir:fill --ref=q1 --text="alice@example.com" --includeSnapshot
 - [tapir:snap](tapir-snap.md): discover fields and get `eN` refs; text fields collapse to a single `typeable: true` node.
 - [tapir:find](tapir-find.md): mint a re-resolvable `qN` handle that survives rebuilds; pass it as `--ref=q1`.
 - [tapir:tap](tapir-tap.md): focus a field by tapping; `tapir:fill` does the focus for you.
-- [Reference: Actionability gate](../reference/actionability-gate.md): the gate the composed type step runs.
+- [Reference: Actionability gate](../reference/actionability-gate.md): the gate a fill passes before its first change.

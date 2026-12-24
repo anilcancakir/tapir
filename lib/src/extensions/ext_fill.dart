@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/actionability_gate.dart';
 import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
@@ -18,6 +19,7 @@ import 'ext_text_input.dart'
     show
         ResolvedTextRef,
         TextFieldTarget,
+        gateTextRef,
         tapirClearHandler,
         tapirTypeHandler,
         refuseNonTextRef,
@@ -43,13 +45,14 @@ void registerFillExtension() {
 /// label that changes when the field is cleared does not lose it, and the
 /// controller-write and snapshot semantics are never re-implemented. A ref
 /// whose node is a non-text control is refused before anything is touched
-/// ([refuseNonTextRef]). The actionability gate is carried by the `type` step
-/// (the actual mutation), so the gate gates the write, not the focus/clear:
-/// 1. The resolved field's focus node takes keyboard focus.
-/// 2. [tapirClearHandler] empties the backing [TextEditingController].
-/// 3. [tapirTypeHandler] runs the actionability gate, then sets [params]['text']
-///    via `userUpdateTextEditingValue` (so `onChanged` fires and form validators
-///    run), awaits two frames and reads the settled value back.
+/// ([refuseNonTextRef]):
+/// 1. The actionability gate runs once, so a refused fill leaves the field's
+///    value and the focus as they were.
+/// 2. The resolved field's focus node takes keyboard focus.
+/// 3. [tapirClearHandler] empties the backing [TextEditingController].
+/// 4. [tapirTypeHandler] sets [params]['text'] via `userUpdateTextEditingValue`
+///    (so `onChanged` fires and form validators run), awaits two frames and
+///    reads the settled value back.
 ///
 /// Stale-retry: the ref is re-resolved up front via [resolveRefForAction]
 /// before each attempt. A `q<N>` handle whose stored predicates transiently
@@ -63,7 +66,7 @@ void registerFillExtension() {
 ///   the target text field.
 /// - `text` (required): the value to set (empty string clears the field).
 /// - `checkStable` / `checkReceivesEvents` (optional, default `'true'`):
-///   actionability-gate opt-outs threaded into the type step.
+///   actionability-gate opt-outs.
 /// - `includeSnapshot` (optional, default `'true'`): when `'false'`, skip the
 ///   post-fill accessibility snapshot.
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
@@ -140,8 +143,8 @@ Future<developer.ServiceExtensionResponse> tapirFillHandler(
       // that verdict up rather than restating `filled: true`, which only
       // says the sequence ran.
       'effect': ?effect,
-      // What the type step's gate could not confirm; dropping it made an
-      // indeterminate receives-events check read as a clean pass.
+      // What the gate could not confirm; dropping it made an indeterminate
+      // receives-events check read as a clean pass.
       if (typed['checks'] != null) 'checks': typed['checks'],
     };
 
@@ -168,15 +171,14 @@ Future<developer.ServiceExtensionResponse> tapirFillHandler(
   }
 }
 
-/// Runs one resolve + focus + clear + type pass over the composed gated
-/// handlers.
+/// Runs one resolve + gate + focus + clear + type pass.
 ///
 /// Returns `null` when the ref resolves stale (so the caller can retry once),
-/// the first failing sub-response when any gated step errors (so its envelope
-/// is preserved verbatim), or the successful type response (carrying the
-/// `text` payload) on success. Focus / clear sub-responses run for their side
-/// effects with `includeSnapshot: 'false'`; only the final composed payload
-/// carries the accessibility tree.
+/// the gate's refusal or the first failing sub-response (so its envelope is
+/// preserved verbatim), or the successful type response (carrying the `text`
+/// payload) on success. The clear and type steps run with
+/// `includeSnapshot: 'false'`; only the final composed payload carries the
+/// accessibility tree.
 Future<developer.ServiceExtensionResponse?> _attemptFill(
   Map<String, String> params,
 ) async {
@@ -222,24 +224,35 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
     );
   }
 
-  final ResolvedTextRef resolved = (entry: entry, field: target);
+  // 2. Gate before the first change: a refusal after the clear would have
+  //    wiped a field the caller was told it could not write.
+  final ActionabilityReport checks;
+  try {
+    checks = await gateTextRef(entry, params);
+  } on TapirActionabilityException catch (e) {
+    return tapirError(
+      e.message,
+      TapirErrorEnvelope.fromActionabilityReason(e.ref, e.reason),
+    );
+  }
 
+  final ResolvedTextRef resolved = (
+    entry: entry,
+    field: target,
+    checks: checks,
+  );
   final Map<String, String> stepParams = <String, String>{
     'ref': ref,
     'includeSnapshot': 'false',
-    if (params.containsKey('checkStable'))
-      'checkStable': params['checkStable']!,
-    if (params.containsKey('checkReceivesEvents'))
-      'checkReceivesEvents': params['checkReceivesEvents']!,
   };
 
-  // 2. Focus the resolved field itself. The focus verb walks the ref's
+  // 3. Focus the resolved field itself. The focus verb walks the ref's
   //    element, which for a snapshot-minted ref is the app root, so it would
   //    focus the first field on the form.
   target.state.widget.focusNode.requestFocus();
   await awaitFrameOrTimeout();
 
-  // 3. Clear the existing value so the type below is a replace, not an append.
+  // 4. Clear the existing value so the type below is a replace, not an append.
   final developer.ServiceExtensionResponse clear = await tapirClearHandler(
     'ext.tapir.clear',
     stepParams,
@@ -248,7 +261,7 @@ Future<developer.ServiceExtensionResponse?> _attemptFill(
   if (clear.errorCode != null) return clear;
   await awaitFrameOrTimeout();
 
-  // 4. Type the new value. The gated type handler awaits two frames itself.
+  // 5. Type the new value. The type handler awaits two frames itself.
   return tapirTypeHandler('ext.tapir.type', <String, String>{
     ...stepParams,
     'text': params['text']!,

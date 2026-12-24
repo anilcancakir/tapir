@@ -65,15 +65,21 @@ bool isTesterApp({
     arguments.contains('--run-forever') &&
     identical(dispatcher, PlatformDispatcher.instance);
 
-/// Tells this `flutter run` from an earlier one that had the same pid: the
-/// arguments name the asset directory flutter creates for each run, and a hot
-/// restart keeps the process and so the arguments.
-@visibleForTesting
-String get testerProcessId => Platform.executableArguments.join(' ');
-
 File get _stateFile =>
-    debugTesterStateFile ??
-    File('${Directory.systemTemp.path}/tapir-view-$pid.json');
+    debugTesterStateFile ?? testerStateFile(Platform.executableArguments);
+
+/// The file that carries the view of the process with these [arguments] over a
+/// hot restart. It sits in the asset directory `flutter run` creates for each
+/// run and deletes at its end, so no other run ever reads it.
+@visibleForTesting
+File testerStateFile(List<String> arguments) {
+  const String option = '--flutter-assets-dir=';
+  final String argument = arguments.firstWhere(
+    (String argument) => argument.startsWith(option),
+  );
+
+  return File('${argument.substring(option.length)}/tapir_view.json');
+}
 
 /// The view as the engine sent it, from the first change to the reset.
 _View? _boot;
@@ -137,11 +143,7 @@ Future<void> setTesterView({
 
   _current = view;
   _stateFile.writeAsStringSync(
-    jsonEncode(<String, Object?>{
-      'process': testerProcessId,
-      'boot': _toJson(boot),
-      'view': _toJson(view),
-    }),
+    jsonEncode(<String, Object?>{'boot': _toJson(boot), 'view': _toJson(view)}),
   );
 });
 
@@ -182,8 +184,6 @@ Future<void> _restore() async {
 
   final Map<String, dynamic> saved =
       jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-  if (saved['process'] != testerProcessId) return;
-
   _boot = _fromJson(saved['boot'] as Map<String, dynamic>);
   final _View view = _current = _fromJson(
     saved['view'] as Map<String, dynamic>,
@@ -284,12 +284,14 @@ Future<void> _evaluate(String expression) async {
 ///
 /// Throws [StateError] with the VM Service's own message when it answers an
 /// error, such as a Flutter that renamed what [expression] calls. No message
-/// ever holds [serviceUri], whose path is the authentication code.
+/// ever holds [serviceUri], whose path is the authentication code. The
+/// connection and each answer may take [timeout].
 @visibleForTesting
 Future<void> evaluateInDartUi({
   required Uri serviceUri,
   required String isolateId,
   required String expression,
+  Duration timeout = _rpcTimeout,
 }) async {
   // 1. A client of its own: an app's HttpOverrides (a logger, a proxy) would
   //    otherwise see the URI.
@@ -299,8 +301,11 @@ Future<void> evaluateInDartUi({
   )..findProxy = (Uri _) => 'DIRECT';
   final WebSocket socket;
   try {
-    socket = await WebSocket.connect('$serviceUri', customClient: client);
-  } on IOException catch (error) {
+    socket = await WebSocket.connect(
+      '$serviceUri',
+      customClient: client,
+    ).timeout(timeout);
+  } on Exception catch (error) {
     client.close(force: true);
     throw StateError(
       'the app could not reach its own VM Service (${error.runtimeType})',
@@ -331,7 +336,7 @@ Future<void> evaluateInDartUi({
         }),
       );
 
-      return _resultOf(await answer.timeout(_rpcTimeout));
+      return _resultOf(await answer.timeout(timeout));
     }
 
     // 2. `evaluate` wants the service's id of the library.

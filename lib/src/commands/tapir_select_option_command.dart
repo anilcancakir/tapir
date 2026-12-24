@@ -21,10 +21,7 @@ class TapirSelectOptionCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    addRefOptions(
-      parser,
-      refHelp: 'Snapshot ref token of the parent dropdown / popup widget.',
-    );
+    addRefOptions(parser, refHelp: 'Snapshot ref token of the DropdownButton.');
     parser.addOption(
       'value',
       help: 'Option value to select (must match the item\'s value).',

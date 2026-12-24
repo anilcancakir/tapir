@@ -151,9 +151,9 @@ response to say the check had not run.
 
 The response carries a `checks` block whenever step 5 did not confirm. The
 gated verbs that emit it are `tap`, `hover`, `drag`, `double_click`,
-`right_click`, `triple_click`, `type` and `set_checkbox` (when it taps); `fill`
-runs the gate through its type step and copies that step's `checks` into its
-own response, so it carries the block on exactly the responses where `type` would:
+`right_click`, `triple_click`, `type`, `fill` and `set_checkbox` (when it taps).
+`fill` runs the gate once, before it focuses or clears the field, so a refused
+fill leaves the field as it was:
 
 ```json
 {

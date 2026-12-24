@@ -118,7 +118,7 @@ Hot reload:
 
 ## Cross-cutting
 
-- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them. The view of a `flutter-tester` app is the exception: a temp file carries it over, and every verb that wakes frames waits until it is back (`pendingTesterView`).
+- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them. The view of a `flutter-tester` app is the exception: a file in the directory `flutter run` makes for the run carries it over (`testerStateFile`), and every verb that wakes frames waits until it is back (`pendingTesterView`).
 - A success means dispatched, not received: `tap`, the text verbs, `scroll`, `select_option` and `set_checkbox` read the result back into an `effect` block through `utils/effect_report.dart`. A coordinate tap carries no `effect`, a ref tap omits it when the read-back throws, and a text write can report `effect.verified: false` when a formatter rejects the input.
 
 ## Traps

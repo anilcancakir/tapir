@@ -18,6 +18,7 @@ import '../utils/frame_sync.dart';
 import '../utils/key_press.dart';
 import '../utils/perf_interaction.dart';
 import '../utils/until.dart';
+import 'ext_find.dart' show semanticsOwnerAbove;
 import 'ext_pointer.dart';
 import 'ext_snapshot.dart' show tapirSnapBuild, snapshotForAction;
 
@@ -297,9 +298,31 @@ final class TextFieldTarget {
   }
 }
 
-/// A ref resolved once for a verb made of several steps: the [entry] the gate
-/// checks and the [field] that is written.
-typedef ResolvedTextRef = ({RefEntry entry, TextFieldTarget field});
+/// A ref resolved and gated once for a verb made of several steps: the [entry]
+/// the gate checked, the [field] that is written and the gate's report.
+typedef ResolvedTextRef = ({
+  RefEntry entry,
+  TextFieldTarget field,
+  ActionabilityReport checks,
+});
+
+/// Runs the actionability gate on [entry] with the `checkStable` and
+/// `checkReceivesEvents` opt-outs of [params].
+///
+/// Throws [TapirActionabilityException] when the ref cannot be acted on.
+Future<ActionabilityReport> gateTextRef(
+  RefEntry entry,
+  Map<String, String> params,
+) => ensureActionable(
+  entry,
+  ref: params['ref']!,
+  checkStable: _parseBoolFlag(params, 'checkStable', defaultValue: true),
+  checkReceivesEvents: _parseBoolFlag(
+    params,
+    'checkReceivesEvents',
+    defaultValue: true,
+  ),
+);
 
 /// Resolves the editable a text verb on a ref writes, or null when there is
 /// no editable at all.
@@ -326,14 +349,17 @@ TextFieldTarget? resolveTextFieldTarget({
 /// editable, so the nearest field on screen was cleared and written and the
 /// read-back of THAT field verified the write. Only an interactive control is
 /// refused: a static-text handle (a label above its field) keeps the nearest
-/// fallback, which is exactly what it is for. [verb] names the extension in
-/// the message (`type`, `clear`, `fill`).
+/// fallback, which is exactly what it is for. An entry without a node, such as
+/// one text of a tile that also holds a button, takes the role of the control
+/// round it. [verb] names the extension in the message (`type`, `clear`,
+/// `fill`).
 developer.ServiceExtensionResponse? refuseNonTextRef({
   required String verb,
   required String ref,
   required RefEntry? entry,
 }) {
-  final SemanticsNode? node = entry?.node;
+  final SemanticsNode? node =
+      entry?.node ?? semanticsOwnerAbove(entry?.renderObject)?.debugSemantics;
   if (node == null) return null;
   final String? role = _nonTextControlRole(node);
   if (role == null) return null;
@@ -605,11 +631,11 @@ List<String> _parseModifiers(String? raw) {
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
 ///
-/// [resolved] is what `fill` already resolved the ref to, so its clear and its
-/// type write the same editable and the ref is not looked up again: clearing
-/// a field can change the label a query or a selector matched. A direct call
-/// resolves its own. A ref whose node is a non-text control is refused (see
-/// [refuseNonTextRef]).
+/// [resolved] is what `fill` already resolved the ref to and gated, so its
+/// clear and its type write the same editable and the ref is not looked up
+/// again: clearing a field can change the label a query or a selector matched.
+/// A direct call resolves and gates its own. A ref whose node is a non-text
+/// control is refused (see [refuseNonTextRef]).
 ///
 /// Response (success, default):
 /// ```json
@@ -660,27 +686,10 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     // Null when no entry resolved, so no gate ran and there is nothing to
     // report. `fill` delegates here, which is the verb whose silent clean
     // pass motivated the block in the first place.
-    ActionabilityReport? gate;
-    if (entry != null) {
-      // Step 3.1: stable + receives-events gates default on; opt-out via
-      // params for tests with synthetic rect.
-      final bool checkStable = _parseBoolFlag(
-        params,
-        'checkStable',
-        defaultValue: true,
-      );
-      final bool checkReceivesEvents = _parseBoolFlag(
-        params,
-        'checkReceivesEvents',
-        defaultValue: true,
-      );
+    ActionabilityReport? gate = resolved?.checks;
+    if (gate == null && entry != null) {
       try {
-        gate = await ensureActionable(
-          entry,
-          ref: ref,
-          checkStable: checkStable,
-          checkReceivesEvents: checkReceivesEvents,
-        );
+        gate = await gateTextRef(entry, params);
       } on TapirActionabilityException catch (e) {
         return tapirError(
           e.message,

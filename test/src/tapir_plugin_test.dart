@@ -32,7 +32,6 @@ void main() {
     debugTesterStateFile = File('${temp.path}/view.json')
       ..writeAsStringSync(
         jsonEncode(<String, Object?>{
-          'process': testerProcessId,
           'boot': <String, Object?>{...view, 'platform': null},
           'view': view,
         }),
