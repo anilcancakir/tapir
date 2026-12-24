@@ -17,6 +17,8 @@ import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/key_press.dart';
 import '../utils/perf_interaction.dart';
+import '../utils/until.dart';
+import 'ext_find.dart' show semanticsOwnerAbove;
 import 'ext_pointer.dart';
 import 'ext_snapshot.dart' show tapirSnapBuild, snapshotForAction;
 
@@ -290,11 +292,37 @@ final class TextFieldTarget {
 
     return textTarget(
       match: match,
-      label: _semanticsLabelFor(renderObject),
+      label: semanticsLabelFor(renderObject),
       rect: renderObject.localToGlobal(Offset.zero) & renderObject.size,
     );
   }
 }
+
+/// A ref resolved and gated once for a verb made of several steps: the [entry]
+/// the gate checked, the [field] that is written and the gate's report.
+typedef ResolvedTextRef = ({
+  RefEntry entry,
+  TextFieldTarget field,
+  ActionabilityReport checks,
+});
+
+/// Runs the actionability gate on [entry] with the `checkStable` and
+/// `checkReceivesEvents` opt-outs of [params].
+///
+/// Throws [TapirActionabilityException] when the ref cannot be acted on.
+Future<ActionabilityReport> gateTextRef(
+  RefEntry entry,
+  Map<String, String> params,
+) => ensureActionable(
+  entry,
+  ref: params['ref']!,
+  checkStable: _parseBoolFlag(params, 'checkStable', defaultValue: true),
+  checkReceivesEvents: _parseBoolFlag(
+    params,
+    'checkReceivesEvents',
+    defaultValue: true,
+  ),
+);
 
 /// Resolves the editable a text verb on a ref writes, or null when there is
 /// no editable at all.
@@ -321,14 +349,20 @@ TextFieldTarget? resolveTextFieldTarget({
 /// editable, so the nearest field on screen was cleared and written and the
 /// read-back of THAT field verified the write. Only an interactive control is
 /// refused: a static-text handle (a label above its field) keeps the nearest
-/// fallback, which is exactly what it is for. [verb] names the extension in
-/// the message (`type`, `clear`, `fill`).
+/// fallback, which is exactly what it is for. An entry without a node, such as
+/// one text of a tile that also holds a button, takes the role of the control
+/// round it, unless it holds a field itself. [verb] names the extension in the
+/// message (`type`, `clear`, `fill`).
 developer.ServiceExtensionResponse? refuseNonTextRef({
   required String verb,
   required String ref,
   required RefEntry? entry,
 }) {
-  final SemanticsNode? node = entry?.node;
+  if (entry == null) return null;
+  SemanticsNode? node = entry.node;
+  if (node == null && _resolveEditableTextState(entry.element) == null) {
+    node = semanticsOwnerAbove(entry.renderObject)?.debugSemantics;
+  }
   if (node == null) return null;
   final String? role = _nonTextControlRole(node);
   if (role == null) return null;
@@ -356,26 +390,6 @@ String? _nonTextControlRole(SemanticsNode node) {
   if (flags.isSlider) return 'slider';
   if (flags.isLink) return 'link';
   if (flags.isButton || flags.isExpanded != Tristate.none) return 'button';
-
-  return null;
-}
-
-/// The label of the semantics node [renderObject] contributes to, climbing
-/// to the node a merge folds it into; null when it has none.
-String? _semanticsLabelFor(RenderObject renderObject) {
-  RenderObject? current = renderObject;
-  while (current != null) {
-    SemanticsNode? node = current.debugSemantics;
-    if (node != null) {
-      while (node!.isMergedIntoParent && node.parent != null) {
-        node = node.parent;
-      }
-      final String label = node.getSemanticsData().label;
-
-      return label.isEmpty ? null : label;
-    }
-    current = current.parent;
-  }
 
   return null;
 }
@@ -537,7 +551,7 @@ Future<String?> _writeText(EditableTextState state, String text) async {
 /// than silently emitting a no-op, and [StateError] when the binding has no
 /// key data handler to deliver to.
 @visibleForTesting
-Future<void> pressKey({
+Future<KeyPressReport> pressKey({
   required String key,
   List<String> modifiers = const <String>[],
 }) async {
@@ -549,7 +563,7 @@ Future<void> pressKey({
     );
   }
 
-  deliverKeyPress(
+  return deliverKeyPress(
     logical: resolved.logical,
     physical: resolved.physical,
     character: resolved.character,
@@ -620,9 +634,11 @@ List<String> _parseModifiers(String? raw) {
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
 ///
-/// [target] is the field `fill` already resolved for the ref, so its clear
-/// and its type write the same editable; a direct call resolves its own. A
-/// ref whose node is a non-text control is refused (see [refuseNonTextRef]).
+/// [resolved] is what `fill` already resolved the ref to and gated, so its
+/// clear and its type write the same editable and the ref is not looked up
+/// again: clearing a field can change the label a query or a selector matched.
+/// A direct call resolves and gates its own. A ref whose node is a non-text
+/// control is refused (see [refuseNonTextRef]).
 ///
 /// Response (success, default):
 /// ```json
@@ -636,7 +652,7 @@ List<String> _parseModifiers(String? raw) {
 Future<developer.ServiceExtensionResponse> tapirTypeHandler(
   String method,
   Map<String, String> params, {
-  TextFieldTarget? target,
+  ResolvedTextRef? resolved,
 }) async {
   try {
     final String? ref = params['ref'];
@@ -658,11 +674,11 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     //    [registerRefForTesting] instead of [TestRefRegistry.inject].
     final RefEntry? entry;
     try {
-      entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+      entry = resolved?.entry ?? resolveRefForAction(ref);
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
-    if (target == null) {
+    if (resolved == null) {
       final developer.ServiceExtensionResponse? refusal = refuseNonTextRef(
         verb: 'type',
         ref: ref,
@@ -673,27 +689,10 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     // Null when no entry resolved, so no gate ran and there is nothing to
     // report. `fill` delegates here, which is the verb whose silent clean
     // pass motivated the block in the first place.
-    ActionabilityReport? gate;
-    if (entry != null) {
-      // Step 3.1: stable + receives-events gates default on; opt-out via
-      // params for tests with synthetic rect.
-      final bool checkStable = _parseBoolFlag(
-        params,
-        'checkStable',
-        defaultValue: true,
-      );
-      final bool checkReceivesEvents = _parseBoolFlag(
-        params,
-        'checkReceivesEvents',
-        defaultValue: true,
-      );
+    ActionabilityReport? gate = resolved?.checks;
+    if (gate == null && entry != null) {
       try {
-        gate = await ensureActionable(
-          entry,
-          ref: ref,
-          checkStable: checkStable,
-          checkReceivesEvents: checkReceivesEvents,
-        );
+        gate = await gateTextRef(entry, params);
       } on TapirActionabilityException catch (e) {
         return tapirError(
           e.message,
@@ -714,7 +713,7 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
     }
 
     final TextFieldTarget field = _requireTarget(
-      target ?? resolveTextFieldTarget(entry: entry, element: element),
+      resolved?.field ?? resolveTextFieldTarget(entry: entry, element: element),
       element,
     );
     await runPerfInteraction<String?>(
@@ -780,11 +779,17 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
 ///   embedding the post-action accessibility snapshot in the response.
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
+/// - `until` / `untilTimeoutMs` (optional): wait for a text after the press
+///   and add `untilMatched` and `alreadyPresent`; see [UntilText].
 ///
 /// Response (success, default):
 /// ```json
-/// { "ok": true, "key": "Enter", "snapshot": "<yaml>" }
+/// { "ok": true, "key": "Enter",
+///   "focus": {"node": "Email", "restored": false},
+///   "consumed": true, "snapshot": "<yaml>" }
 /// ```
+/// `focus` and `consumed` are the fields of [KeyPressReport], which states
+/// what each one does and does not prove.
 Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
   String method,
   Map<String, String> params,
@@ -799,8 +804,9 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
     }
 
     final List<String> modifiers = _parseModifiers(params['modifiers']);
+    final UntilText? until = UntilText.beforeAction(params);
 
-    await runPerfInteraction<void>(
+    final KeyPressReport report = await runPerfInteraction<KeyPressReport>(
       'press_key',
       key,
       () => pressKey(key: key, modifiers: modifiers),
@@ -821,11 +827,14 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
     final Map<String, dynamic> payload = <String, dynamic>{
       'ok': true,
       'key': key,
+      'focus': report.focusJson,
+      'consumed': report.consumed,
     };
+    if (until != null) payload.addAll(await until.afterAction());
+
     // Snapshot build needs a live widget tree; in headless test contexts
     // (plain `test()` with no `pumpWidget`) the walk produces an empty
-    // YAML and we omit the embed so the existing back-compat shape
-    // `{ok, key}` survives verbatim.
+    // YAML, so the embed is left out.
     if (WidgetsBinding.instance.rootElement != null) {
       try {
         payload.addAll(await snapshotForAction(params));
@@ -871,13 +880,13 @@ void registerTextInputExtensions() {
 /// the resolved text field. Playwright parity: `locator.clear()`.
 ///
 /// Resolves the field through [resolveTextFieldTarget], as
-/// [tapirTypeHandler] does, unless `fill` hands its resolved [target] in,
+/// [tapirTypeHandler] does, unless `fill` hands what it [resolved] in,
 /// and refuses a non-text control ref the same way. Returns the post-clear
 /// value read back off the controller plus an optional snapshot.
 Future<developer.ServiceExtensionResponse> tapirClearHandler(
   String method,
   Map<String, String> params, {
-  TextFieldTarget? target,
+  ResolvedTextRef? resolved,
 }) async {
   try {
     final String? ref = params['ref'];
@@ -889,11 +898,11 @@ Future<developer.ServiceExtensionResponse> tapirClearHandler(
     }
     final RefEntry? entry;
     try {
-      entry = resolveRefForAction(ref);
-    } on TapirStaleHandleException catch (e) {
-      return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+      entry = resolved?.entry ?? resolveRefForAction(ref);
+    } on TapirTargetException catch (e) {
+      return tapirTargetError(e);
     }
-    if (target == null) {
+    if (resolved == null) {
       final developer.ServiceExtensionResponse? refusal = refuseNonTextRef(
         verb: 'clear',
         ref: ref,
@@ -912,7 +921,8 @@ Future<developer.ServiceExtensionResponse> tapirClearHandler(
       );
     }
     final TextFieldTarget? field =
-        target ?? resolveTextFieldTarget(entry: entry, element: element);
+        resolved?.field ??
+        resolveTextFieldTarget(entry: entry, element: element);
     if (field == null) {
       return tapirError(
         'ext.tapir.clear: no EditableText under ref "$ref"',

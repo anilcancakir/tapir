@@ -4,9 +4,10 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:double_click --ref=<ref>` — fire a double-click at the widget
-/// identified by a snapshot ref.
+/// `dowel tapir:double_click --ref=<ref>` (or `--find=<label>`,
+/// `--find-key=<key>`): fire a double-click at the target widget.
 ///
 /// Wraps the `ext.tapir.double_click` VM Service extension which injects two tap
 /// sequences with a ~100ms inter-tap delay, matching Playwright's double-click
@@ -18,7 +19,7 @@ class TapirDoubleClickCommand extends DowelCommand {
 
   @override
   String get description =>
-      'Fire a double-click at the widget identified by a snapshot ref.';
+      'Fire a double-click at a widget named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -26,9 +27,9 @@ class TapirDoubleClickCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Widget ref token from a prior tapir:snap call (e.g. e5).',
+    addRefOptions(
+      parser,
+      refHelp: 'Widget ref token from a prior tapir:snap call (e.g. e5).',
     );
     parser.addFlag(
       'includeSnapshot',
@@ -49,12 +50,9 @@ class TapirDoubleClickCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final String? ref = ctx.input.option('ref') as String?;
+    final String? ref = requireRefOption(ctx);
+    if (ref == null) return 1;
 
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error('Provide --ref with a widget ref token (e.g. e5).');
-      return 1;
-    }
     final includeSnapshot =
         (ctx.input.option('includeSnapshot') as bool?) ?? false;
     final checkStable = (ctx.input.option('checkStable') as bool?) ?? true;

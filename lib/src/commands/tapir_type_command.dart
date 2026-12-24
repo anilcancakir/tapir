@@ -4,15 +4,18 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 import 'web_visibility.dart';
 
-/// `dowel tapir:type --ref=<eN> --text=<string>` — type text into a focused widget.
+/// `dowel tapir:type --ref=<eN> --text=<string>` (or `--find=<label>`,
+/// `--find-key=<key>`): type text into a text field.
 class TapirTypeCommand extends DowelCommand {
   @override
   String get name => 'tapir:type';
 
   @override
-  String get description => 'Type text into a focused widget by ref token.';
+  String get description =>
+      'Type text into a text field named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -20,11 +23,7 @@ class TapirTypeCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Snapshot ref token (e.g. e1).',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Snapshot ref token (e.g. e1).');
     parser.addOption(
       'text',
       help: 'Text to type into the focused widget.',
@@ -57,13 +56,8 @@ class TapirTypeCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error(
-        'Missing --ref=<eN>. Run tapir:snap first to obtain refs.',
-      );
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final text = ctx.input.option('text') as String?;
     if (text == null) {
       ctx.output.error('Missing --text=<string>. Provide the text to type.');

@@ -4,17 +4,19 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 import 'web_visibility.dart';
 
-/// `dowel tapir:scroll --ref=<eN> [--dy=<px>] [--dx=<px>] [--intoView]`
-/// — scroll inside a scrollable widget by ref token.
+/// `dowel tapir:scroll --ref=<eN> [--dy=<px>] [--dx=<px>] [--intoView]` (or
+/// `--find=<label>`, `--find-key=<key>`): scroll the scrollable around the
+/// target.
 class TapirScrollCommand extends DowelCommand {
   @override
   String get name => 'tapir:scroll';
 
   @override
   String get description =>
-      'Scroll inside a scrollable widget by ref token from a prior tapir:snap.';
+      'Scroll the scrollable around a widget named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -22,10 +24,9 @@ class TapirScrollCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Snapshot ref token of the scrollable (e.g. e1).',
-      mandatory: true,
+    addRefOptions(
+      parser,
+      refHelp: 'Snapshot ref token of the scrollable (e.g. e1).',
     );
     parser.addOption(
       'dy',
@@ -68,13 +69,8 @@ class TapirScrollCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error(
-        'Missing --ref=<eN>. Run tapir:snap first to obtain refs.',
-      );
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
 
     final params = <String, dynamic>{'ref': ref};
 

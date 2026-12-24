@@ -1,11 +1,57 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:tapir/src/tapir_plugin.dart';
+import 'package:tapir/src/utils/tester_view_io.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() => debugTapirDisabledOverride = null);
+
+  // First in the file: only the first install() of the isolate runs whole.
+  test('install() applies the saved flutter-tester view, unless disabled', () {
+    final Directory temp = Directory.systemTemp.createTempSync('tapir_boot_');
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      debugIsFlutterTesterOverride = null;
+      debugTesterEvaluate = null;
+      debugTesterStateFile = null;
+      resetTesterViewForTesting();
+      temp.deleteSync(recursive: true);
+    });
+    const Map<String, Object?> view = <String, Object?>{
+      'width': 375.0,
+      'height': 812.0,
+      'dpr': 2.0,
+      'platform': 'iOS',
+    };
+    debugTesterStateFile = File('${temp.path}/view.json')
+      ..writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'boot': <String, Object?>{...view, 'platform': null},
+          'view': view,
+        }),
+      );
+    debugIsFlutterTesterOverride = true;
+    final List<String> evaluated = <String>[];
+    debugTesterEvaluate = (String expression) async {
+      evaluated.add(expression);
+    };
+
+    debugTapirDisabledOverride = true;
+    TapirPlugin.install();
+    expect(evaluated, isEmpty);
+    expect(debugDefaultTargetPlatformOverride, isNull);
+
+    debugTapirDisabledOverride = false;
+    TapirPlugin.install();
+    expect(evaluated.single, contains('Size(750.0, 1624.0)'));
+    expect(debugDefaultTargetPlatformOverride, TargetPlatform.iOS);
+  });
 
   test('install() registers extensions on first call (counter increments)', () {
     final before = tapirInstallCount;

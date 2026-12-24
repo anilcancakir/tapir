@@ -31,6 +31,59 @@ Future<String> _writeState(Directory tempDir, Map<String, dynamic> data) async {
   return tempDir.path;
 }
 
+/// A VM Service with one isolate that answers `ext.tapir.view` with
+/// [viewAnswer] and records the parameters it was sent.
+class _FakeVmService {
+  _FakeVmService._(this._server);
+
+  final HttpServer _server;
+  final List<Map<String, dynamic>> viewCalls = <Map<String, dynamic>>[];
+
+  String get uri => 'ws://127.0.0.1:${_server.port}/s3cr3t=/ws';
+
+  static Future<_FakeVmService> start(Map<String, Object?> viewAnswer) async {
+    final service = _FakeVmService._(await HttpServer.bind('127.0.0.1', 0));
+    service._server.listen((HttpRequest request) async {
+      final WebSocket socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((Object? message) {
+        final call = jsonDecode(message! as String) as Map<String, dynamic>;
+        final bool isView = call['method'] == 'ext.tapir.view';
+        if (isView) {
+          service.viewCalls.add(
+            Map<String, dynamic>.of(call['params'] as Map<String, dynamic>)
+              ..remove('isolateId'),
+          );
+        }
+        socket.add(
+          jsonEncode(<String, Object?>{
+            'jsonrpc': '2.0',
+            'id': call['id'],
+            if (isView)
+              ...viewAnswer
+            else
+              'result': <String, Object?>{
+                'type': 'VM',
+                'isolates': <Map<String, Object?>>[
+                  <String, Object?>{
+                    'type': '@Isolate',
+                    'id': 'isolates/1',
+                    'name': 'main',
+                    'number': '1',
+                    'isSystemIsolate': false,
+                    'isolateGroupId': 'isolateGroups/1',
+                  },
+                ],
+              },
+          }),
+        );
+      });
+    });
+    addTearDown(() => service._server.close(force: true));
+
+    return service;
+  }
+}
+
 void main() {
   late Directory tempDir;
 
@@ -121,6 +174,7 @@ void main() {
     }
 
     test('--reset needs no size and reaches the CDP check', () async {
+      StateFile.debugHomeOverride = tempDir.path;
       final output = BufferedOutput();
       final ctx = _StubContext(
         input: MapInput(const {'reset': true}),
@@ -488,5 +542,165 @@ void main() {
         expect(output.content, contains('Holding'));
       },
     );
+  });
+
+  group('on flutter-tester', () {
+    const Map<String, Object?> applied = <String, Object?>{
+      'result': <String, Object?>{
+        'width': 375.0,
+        'height': 812.0,
+        'dpr': 2.0,
+        'platform': 'android',
+      },
+    };
+
+    Future<(int, String)> resize(
+      Map<String, Object?> input,
+      Map<String, dynamic> state,
+    ) async {
+      await _writeState(tempDir, <String, dynamic>{
+        'device': 'flutter-tester',
+        ...state,
+      });
+      StateFile.debugHomeOverride = tempDir.path;
+      final output = BufferedOutput();
+      final int exit = await TapirResizeViewportCommand().handle(
+        _StubContext(input: MapInput(input), output: output),
+      );
+
+      return (exit, output.content);
+    }
+
+    test('sets the view over the VM Service, without CDP', () async {
+      final service = await _FakeVmService.start(applied);
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812', 'dpr': '2'},
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(said, contains('375x812 @ 2.0x'));
+      expect(exit, 0);
+      expect(service.viewCalls.single, <String, dynamic>{
+        'width': '375',
+        'height': '812',
+        'dpr': '2',
+      });
+      expect(said, contains('--reset'));
+      expect(said, isNot(contains('--hold')));
+    });
+
+    test('accepts the Chrome flags and says the size stays', () async {
+      final service = await _FakeVmService.start(applied);
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{
+          'width': 375,
+          'height': 812,
+          'mobile': true,
+          'touch': true,
+          'hold': true,
+        },
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(exit, 0);
+      expect(service.viewCalls.single['dpr'], '1.0');
+      expect(said, contains('stays'));
+      expect(said, contains('--mobile, --touch and --hold'));
+    });
+
+    test('--reset asks for the boot view', () async {
+      final service = await _FakeVmService.start(applied);
+
+      final (int exit, _) = await resize(
+        <String, Object?>{'reset': true},
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(exit, 0);
+      expect(service.viewCalls.single, <String, dynamic>{'reset': 'true'});
+    });
+
+    test('exits 1 with the reason when the app refuses', () async {
+      final service = await _FakeVmService.start(<String, Object?>{
+        'error': <String, Object?>{
+          'code': -32000,
+          'message': 'Server error',
+          'data': <String, Object?>{'details': 'Method not found: renamed'},
+        },
+      });
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(exit, 1);
+      expect(said, contains('Method not found: renamed'));
+      expect(said, isNot(contains('View set')));
+    });
+
+    test('exits 75 while the extension is not registered yet', () async {
+      final service = await _FakeVmService.start(<String, Object?>{
+        'error': <String, Object?>{'code': -32601, 'message': 'no method'},
+      });
+
+      final (int exit, _) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(exit, DowelCommand.exitTryAgain);
+    });
+
+    test('says what to run when the app is gone, without its URI', () async {
+      final HttpServer closed = await HttpServer.bind('127.0.0.1', 0);
+      final int port = closed.port;
+      await closed.close();
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{'vmServiceUri': 'ws://127.0.0.1:$port/s3cr3t=/ws'},
+      );
+
+      expect(exit, 1);
+      expect(said, contains('dowel start --device=flutter-tester'));
+      expect(said, isNot(contains('s3cr3t')));
+    });
+
+    test('says so while the session has no VM Service URI', () async {
+      final (int exit, String said) = await resize(<String, Object?>{
+        'reset': true,
+      }, <String, dynamic>{});
+
+      expect(exit, 1);
+      expect(said, contains('dowel status'));
+    });
+
+    test('exits 75 while the app is still building', () async {
+      final (int exit, _) = await resize(
+        <String, Object?>{'reset': true},
+        <String, dynamic>{'booting': true, 'pid': pid},
+      );
+
+      expect(exit, DowelCommand.exitTryAgain);
+    });
+
+    test('refuses the session of another project', () async {
+      final service = await _FakeVmService.start(applied);
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{
+          'vmServiceUri': service.uri,
+          'projectRoot': '${tempDir.path}/elsewhere',
+        },
+      );
+
+      expect(exit, 1);
+      expect(said, contains('belongs to another project'));
+      expect(service.viewCalls, isEmpty);
+    });
   });
 }

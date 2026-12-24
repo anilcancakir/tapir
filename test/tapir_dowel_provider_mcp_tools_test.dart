@@ -14,8 +14,8 @@ void main() {
       cmds = TapirDowelProvider().commands();
     });
 
-    test('returns exactly 42 commands', () {
-      expect(cmds, hasLength(42));
+    test('returns exactly 43 commands', () {
+      expect(cmds, hasLength(43));
     });
 
     test('registers tapir:run as a connected command', () {
@@ -54,6 +54,7 @@ void main() {
           'TapirFindCommand',
           // Step 3.4.
           'TapirWaitForNetworkIdleCommand',
+          'TapirSettleCommand',
           // Step 3.5.
           'TapirConsoleCommand',
           'TapirExceptionsCommand',
@@ -92,8 +93,8 @@ void main() {
     // Length
     // -------------------------------------------------------------------------
 
-    test('returns exactly 40 descriptors', () {
-      expect(tools, hasLength(40));
+    test('returns exactly 41 descriptors', () {
+      expect(tools, hasLength(41));
     });
 
     // -------------------------------------------------------------------------
@@ -127,6 +128,7 @@ void main() {
           'tapir_find',
           // Step 3.4.
           'tapir_wait_for_network_idle',
+          'tapir_settle',
           // Step 3.5.
           'tapir_console',
           'tapir_exceptions',
@@ -230,6 +232,7 @@ void main() {
           byName['tapir_wait_for_network_idle'],
           equals('ext.tapir.wait_for_network_idle'),
         );
+        expect(byName['tapir_settle'], equals('ext.tapir.settle'));
         // Step 3.5.
         expect(byName['tapir_console'], equals('ext.tapir.console'));
         expect(byName['tapir_exceptions'], equals('ext.tapir.exceptions'));
@@ -414,6 +417,17 @@ void main() {
       expect(resize.description, contains('--hold'));
     });
 
+    test('the emulation tools say what they do on flutter-tester', () {
+      for (final String name in <String>[
+        'tapir_resize_viewport',
+        'tapir_device_profile',
+      ]) {
+        final tool = tools.firstWhere((t) => t.name == name);
+        expect(tool.description, contains('flutter-tester'));
+        expect(tool.description, contains('hot restart'));
+      }
+    });
+
     test(
       'no two descriptors share an extensionMethod (no overlap, no gap)',
       () {
@@ -483,6 +497,35 @@ void main() {
       final hover = tools.firstWhere((t) => t.name == 'tapir_hover');
       final required = hover.inputSchema['required'] as List<dynamic>;
       expect(required, contains('ref'));
+    });
+
+    test('every ref parameter names both selector forms and the refusal', () {
+      final refs = <String, String>{};
+      for (final tool in tools) {
+        final properties =
+            tool.inputSchema['properties'] as Map<String, dynamic>;
+        for (final name in <String>['ref', 'startRef', 'endRef']) {
+          final property = properties[name] as Map<String, dynamic>?;
+          if (property == null) continue;
+          refs['${tool.name}.$name'] = property['description'] as String;
+        }
+        // One `ref` parameter carries the selectors; no new one.
+        expect(properties.keys, isNot(contains('find')), reason: tool.name);
+        expect(properties.keys, isNot(contains('findKey')), reason: tool.name);
+      }
+
+      expect(refs, isNotEmpty);
+      for (final entry in refs.entries) {
+        expect(
+          entry.value,
+          allOf(
+            contains('text=<label>'),
+            contains('key=<value>'),
+            contains('refused'),
+          ),
+          reason: entry.key,
+        );
+      }
     });
 
     test('tapir_drag declares startRef and endRef as required', () {
@@ -635,6 +678,42 @@ void main() {
       });
     });
 
+    test('until is one contract on tap, fill, press_key and navigate', () {
+      final carriers = <String, Map<String, dynamic>>{};
+      for (final tool in tools) {
+        final properties =
+            tool.inputSchema['properties'] as Map<String, dynamic>;
+        if (properties.containsKey('until')) carriers[tool.name] = properties;
+      }
+
+      expect(
+        carriers.keys,
+        unorderedEquals(<String>[
+          'tapir_tap',
+          'tapir_fill',
+          'tapir_press_key',
+          'tapir_navigate',
+        ]),
+      );
+      final shared = carriers['tapir_tap']!;
+      for (final MapEntry(key: name, value: properties) in carriers.entries) {
+        expect(properties['until'], same(shared['until']), reason: name);
+        expect(
+          properties['untilTimeoutMs'],
+          same(shared['untilTimeoutMs']),
+          reason: name,
+        );
+      }
+      expect(
+        (shared['until'] as Map<String, dynamic>)['description'],
+        allOf(contains('`untilMatched`'), contains('`alreadyPresent`')),
+      );
+      expect(
+        (shared['untilTimeoutMs'] as Map<String, dynamic>)['type'],
+        'integer',
+      );
+    });
+
     test('the snapshot knob is the same enum on every verb that has it', () {
       for (final tool in tools) {
         final properties =
@@ -672,7 +751,7 @@ void main() {
       final scroll = tools.firstWhere((t) => t.name == 'tapir_scroll');
 
       // ext_scroll.dart falls back to the first Scrollable when no ref is
-      // given; tapir:scroll (the CLI) is the one that insists on --ref.
+      // given; tapir:scroll (the CLI) is the one that insists on a target.
       expect(scroll.inputSchema['required'], isNull);
     });
 
@@ -751,6 +830,25 @@ void main() {
       );
       expect(wait.description, contains('magic_devtools'));
       expect(wait.description, isNot(contains("crumbs's `MagicHttp")));
+    });
+
+    test('tapir_settle claims frames only and points to the text waits', () {
+      final settle = tools.firstWhere((t) => t.name == 'tapir_settle');
+      final properties =
+          settle.inputSchema['properties'] as Map<String, dynamic>;
+
+      expect((properties['timeoutMs'] as Map)['type'], 'integer');
+      // A frame-quiet screen says nothing about what is still on its way.
+      expect(
+        settle.description,
+        allOf(
+          contains('`networkObserved`'),
+          contains('request in flight or a timer'),
+          contains('tapir_wait_for'),
+          contains('`until`'),
+          contains('caret'),
+        ),
+      );
     });
 
     test('the click variants say their snapshot default is true', () {

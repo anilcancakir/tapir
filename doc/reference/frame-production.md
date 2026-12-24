@@ -57,15 +57,27 @@ The same applies to routes: reading a ref's route (for `e<N>` relocation) uses `
 
 **Opt-out.** Build the app with `--dart-define=TAPIR_FORCE_FRAMES=false` (`kTapirForceFrames`) to leave a hidden app frameless. Every response then carries the `warnings` block below.
 
+### Focus in an inactive window
+
+A visible window behind another app is `inactive`: frames run, but on desktop and web Flutter parks primary focus on the root scope, so a key would reach no widget. `tapir:press_key`, and the Escape of `tapir:reset_overlays`, give focus back to the parked node before they press. They move focus only: no lifecycle state is sent, no window is raised, and the next real lifecycle change parks or restores focus as usual. Focus the user cleared with `unfocus()` stays cleared.
+
+`tapir:snap` names the parked node on its first line (`# parked focus: "Email" (a key press gives it back)`), and the `focus` block of a `press_key` response says whether the press restored it. See [`tapir_press_key`](../mcp/tool-reference.md#tapir_press_key).
+
 ### macOS
 
-Verified live with the window hidden (`osascript -e 'tell application "System Events" to set visible of process "<App>" to false'`): `tapir:tap`, `tapir:snap`, `tapir:screenshot` and `tapir:navigate` all work once the lifecycle is forced. Before forcing, taps reported `effect.changed: false`, snapshots went stale and screenshots returned the last cached frame.
+Verified live with the window hidden: `tapir:tap`, `tapir:snap`, `tapir:screenshot` and `tapir:navigate` all work once the lifecycle is forced. Before forcing, taps reported `effect.changed: false`, snapshots went stale and screenshots returned the last cached frame.
 
 One caveat remains: an asleep display can still starve frames. `caffeinate -u -t 3` wakes the display; that it fixes tapir's case has not been verified here.
+
+### flutter-tester
+
+A `flutter-tester` app has no window. A hot restart brings back the size of the start, and the view set with [`tapir:resize_viewport`](../commands/index.md#cdp) is applied again about a second later. Every verb that wakes frames waits for it, so a snapshot or screenshot right after the restart sees the set size; the perf verbs, which do not wake frames, do not wait.
 
 ### Web
 
 A hidden Chrome tab has its `requestAnimationFrame` callbacks withheld by the browser, so no lifecycle message can make a frame run there; tapir does not attempt the wake on web, which would cost every verb a 200 ms wait and four lifecycle callbacks in the app for nothing. Verified live with a second tab in front: a tap answered `effect.changed: false` with the `warnings` block (`platform: web`, `lifecycleState: hidden`) and no `framesForced`; after the app tab was activated through CDP the same tap applied. On web the fix stays [`Page.bringToFront`](#the-fallback).
+
+A page that was hot restarted several times can start using a full CPU core or more while nothing moves. Flutter's web engine keeps the drawing surface of every earlier run; once the browser's limit on WebGL contexts is reached, old and new surfaces keep taking the context from each other. Seen after five to eight hot restarts in headless Chrome on Flutter 3.50. `tapir:settle` still answers settled, because the app asks for no frames. Run `dowel restart` to clear it; a CDP reload of the page can end the session. A `flutter-tester` app has no WebGL and is not affected.
 
 ### Bounded settling
 
@@ -95,7 +107,7 @@ When tapir could not force frames (the opt-out above, a `detached` lifecycle, or
 | `framesEnabled` | bool | Always `false` when the block is present. |
 | `lifecycleState` | string \| null | The `AppLifecycleState` behind it (`hidden`, `paused`, `detached`), or null before the first lifecycle message. |
 | `platform` | string | `web`, or the `TargetPlatform` name (`macOS`, `windows`, `linux`, `iOS`, ...). |
-| `hint` | string | Advisory for that platform. Web names a backgrounded tab and CDP `Page.bringToFront`; desktop names a hidden, minimised or occluded window or an asleep display and says to bring the window to front. |
+| `hint` | string | Advisory for that platform. Web names a backgrounded tab and CDP `Page.bringToFront`; desktop names a hidden, minimised or occluded window or an asleep display and says to retry. |
 
 The block is **omitted entirely** on a healthy engine, so its presence is itself the signal and a clean run carries no extra bytes.
 
@@ -106,14 +118,14 @@ The block is **omitted entirely** on a healthy engine, so its presence is itself
   backgrounded browser tab is the usual cause: bring the page to front and retry.
 ```
 
-On desktop the second sentence reads "The window is hidden, minimised or occluded, or the display is asleep: bring the window to front and retry."
+On desktop the second sentence reads "The window is hidden, minimised or occluded, or the display is asleep: retry."
 
-**Refusing a stale screenshot.** `tapir:screenshot --strict` turns that banner into a failure: it exits `1` without writing the file (an existing file at the path is left untouched) and prints which path it refused. Without the flag the file is still written and the banner is only a warning. On a web (CDP) session `--strict` only covers `--ref` captures, because a full-viewport browser capture carries no frame signal.
+**Refusing a stale screenshot.** `tapir:screenshot --strict` turns that banner into a failure: it exits `1` without writing the file (an existing file at the path is left untouched) and prints which path it refused. Without the flag the file is still written and the banner is only a warning. On a web (CDP) session `--strict` only covers widget captures, because a full-viewport browser capture carries no frame signal.
 
 <a name="the-fallback"></a>
 ## The fallback
 
-Forcing covers a hidden desktop window. It cannot cover a hidden browser tab, the opt-out, `detached` or an asleep display: bring the target to front yourself.
+Forcing covers a hidden desktop window. It cannot cover a hidden browser tab, the opt-out, `detached` or an asleep display.
 
 On web, over CDP:
 
@@ -128,7 +140,7 @@ On web, over CDP:
 
 One call flips the page back to `visible` and focused: the text nodes return, and a tap that hung answers immediately. When tapir behaves strangely on web, read `document.hidden` before concluding anything about the app.
 
-On desktop, activate the window (macOS: `osascript -e 'tell application "<App>" to activate'`) and retry.
+On desktop, retry: every call applies the wake again. If the `warnings` block stays, look for an asleep display, a `detached` app or a build with the opt-out.
 
 Two blank-screen causes look identical and are not, so read the console entry count before deciding which one you have. A mounted tree with missing text is a hidden page: `Page.bringToFront` fixes it on web, forcing on desktop. Zero glass panes, zero canvases and **zero console lines** is a dead bootstrap instead, which no amount of bringing-to-front repairs; restart the run.
 

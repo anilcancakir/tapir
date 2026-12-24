@@ -52,6 +52,17 @@ void main() {
       expect(ctx.lastParams, containsPair('ref', 'e5'));
     });
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Settings'}),
+        output: BufferedOutput(),
+      );
+
+      await TapirScrollCommand().handle(ctx);
+
+      expect(ctx.lastParams, containsPair('ref', 'text=Settings'));
+    });
+
     test('handle forwards dy when provided', () async {
       final ctx = _StubContext(
         input: MapInput(const {'ref': 'e5', 'dy': '-300'}),

@@ -6,9 +6,12 @@
 library;
 
 /// A ref-bearing snapshot line: the `[ref=eN]` token, then only the
-/// state-dependent suffix markers (` [offscreen]`, ` [occluded]`) to the end.
+/// state-dependent suffix markers to the end: a control state (` [checked]`,
+/// ` [unchecked]`, ` [mixed]`, ` [on]`, ` [off]`), ` [focused]`, then
+/// ` [offscreen]` and ` [occluded]`.
 final RegExp _refLine = RegExp(
-  r'\[ref=(\w+)\](?: \[(?:offscreen|occluded)\])*$',
+  r'\[ref=(\w+)\]( \[(?:checked|unchecked|mixed|on|off)\])?( \[focused\])?'
+  r'(?: \[(?:offscreen|occluded)\])*$',
 );
 
 /// Diffs [current] against [previous], both in the `ext.tapir.snap` text
@@ -31,8 +34,11 @@ final RegExp _refLine = RegExp(
 /// Ref lines are matched on their `[ref=eN]` token, which is stable per
 /// semantics node across snapshots, and compared with the trailing visibility
 /// markers ignored: a node scrolling off screen is not a change to what it
-/// says. Every other line (plain text, `typeable: true`, enricher output) has
-/// no token and is matched on its exact text, one for one when it repeats.
+/// says. The control state and ` [focused]` are compared, so a flipped switch
+/// lists its line and a focus move lists both refs. Every
+/// other line (plain text, `typeable: true`, the parked-focus line, enricher
+/// output) has no token and is matched on its exact text, one for one when it
+/// repeats.
 String diffSnapshots(String? previous, String current) {
   if (previous == null) return current;
 
@@ -85,5 +91,6 @@ Map<String, String> _keyed(List<String> lines) {
 String _comparable(String line) {
   final RegExpMatch? match = _refLine.firstMatch(line);
   if (match == null) return line;
-  return '${line.substring(0, match.start)}[ref=${match.group(1)}]';
+  return '${line.substring(0, match.start)}[ref=${match.group(1)}]'
+      '${match.group(2) ?? ''}${match.group(3) ?? ''}';
 }

@@ -14,7 +14,7 @@ Need a quick reminder of what a command does without leaving the terminal? Run `
 - [Find](#find)
 - [Diagnostics](#diagnostics)
 - [Install](#install)
-- [CDP](#cdp)
+- [Viewport and devices](#cdp)
 - [Click variants](#click-variants)
 - [Focus and blur](#focus-and-blur)
 - [Console and exceptions](#console-and-exceptions)
@@ -40,7 +40,9 @@ Deep-dive pages exist for the commands whose flag surface, return shape, or comp
 <a name="snapshot-and-screenshot"></a>
 ## Snapshot and screenshot
 
-The two foundational read commands. `tapir:snap` walks the Semantics tree and emits YAML with `[ref=eN]` tokens that every subsequent action command consumes. `tapir:screenshot` captures a frame of the running app and writes it to a file.
+The two foundational read commands. `tapir:snap` walks the Semantics tree and emits YAML with `[ref=eN]` tokens that an action command can consume. `tapir:screenshot` captures a frame of the running app and writes it to a file.
+
+A command that acts on a widget takes its target as exactly one of `--find=<label>`, `--find-key=<key>` or `--ref=<eN|qN>`; `tapir:screenshot` takes the same three to capture one widget, and `tapir:drag` passes a token or a `text=` / `key=` selector through `--fromRef` and `--toRef`. A label or a key needs no snapshot first; see [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter) for how a selector matches.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
@@ -50,14 +52,14 @@ The two foundational read commands. `tapir:snap` walks the Semantics tree and em
 <a name="gestures"></a>
 ## Gestures
 
-Pointer-driven actions that synthesise touch, mouse, or pen events at a widget located by ref token. `tapir:tap`, `tapir:hover` and `tapir:drag` route through the actionability gate (see [Reference: Actionability gate](../reference/actionability-gate.md)) before the event leaves the VM. `tapir:scroll` skips the gate on purpose: it acts on the parent scrollable, so it can bring an off-viewport target into view (see [Intentional gate skips](../reference/actionability-gate.md#intentional-gate-skips)).
+Pointer-driven actions that synthesise touch, mouse, or pen events at a widget located by ref token or selector. `tapir:tap`, `tapir:hover` and `tapir:drag` route through the actionability gate (see [Reference: Actionability gate](../reference/actionability-gate.md)) before the event leaves the VM. `tapir:scroll` skips the gate on purpose: it acts on the parent scrollable, so it can bring an off-viewport target into view (see [Intentional gate skips](../reference/actionability-gate.md#intentional-gate-skips)).
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:tap`](tapir-tap.md) | Tap a widget by ref token (from prior tapir:snap). | connected | ext.tapir.tap |
-| `tapir:hover` | Hover the pointer over a widget by ref token (from prior tapir:snap). | connected | ext.tapir.hover |
-| `tapir:drag` | Drag from one widget to another using ref tokens from a prior tapir:snap. | connected | ext.tapir.drag |
-| `tapir:scroll` | Scroll inside a scrollable widget by ref token from a prior tapir:snap. | connected | ext.tapir.scroll |
+| [`tapir:tap`](tapir-tap.md) | Tap a widget. `--until=<text>` waits for the result and exits 1 when it does not appear. | connected | ext.tapir.tap |
+| `tapir:hover` | Hover the pointer over a widget. | connected | ext.tapir.hover |
+| `tapir:drag` | Drag from one widget to another; `--fromRef` and `--toRef` take a ref token or a selector. | connected | ext.tapir.drag |
+| `tapir:scroll` | Scroll the scrollable around the target widget. | connected | ext.tapir.scroll |
 
 <a name="inputs"></a>
 ## Inputs
@@ -66,14 +68,15 @@ Keyboard-shaped actions. `tapir:type` emits a character sequence; `tapir:press_k
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:type` | Type text into a focused widget by ref token. | connected | ext.tapir.type |
-| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field by ref in one call (retries once on a stale handle). | connected | ext.tapir.fill |
-| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. | connected | ext.tapir.press_key |
-| `tapir:clear` | Empty the text content of the focused widget by ref. | connected | ext.tapir.clear |
-| `tapir:select_option` | Select an option in a DropdownButton by ref token (calls its `onChanged`). | connected | ext.tapir.select_option |
-| `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio by ref, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
+| `tapir:type` | Type text into a text field. | connected | ext.tapir.type |
+| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field in one call (retries once on a stale handle). Takes `--until` like `tapir:tap`. | connected | ext.tapir.fill |
+| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. The window need not be in front: parked focus is given back first. The summary adds what the press met when that is worth knowing: `Pressed Enter (gave focus back to "Email")`, `Pressed F5 (no widget consumed the key; it went to "Email")`. Neither note changes the exit code, since a shortcut can act without consuming the key; [`--until=<text>`](tapir-tap.md#waiting-for-the-result) checks the result and exits 1 when the text does not appear. | connected | ext.tapir.press_key |
+| `tapir:clear` | Empty the text content of a text field. | connected | ext.tapir.clear |
+| `tapir:select_option` | Select an option in a DropdownButton (calls its `onChanged`). | connected | ext.tapir.select_option |
+| `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
 | `tapir:wait_for` | Wait for a text, text-gone, or expression condition in the running app. | connected | ext.tapir.wait_for |
 | `tapir:wait_for_network_idle` | Wait until the running app reports zero in-flight HTTP requests for a contiguous idleMs window. | connected | ext.tapir.wait_for_network_idle |
+| `tapir:settle` | Wait until no frame is scheduled and no animation runs for 300 ms (`--timeoutMs`, default 3000), for a change whose text is not known; `--until` and `tapir:wait_for` come first. Frames only: requests and timers are not watched. Exits 1 when not settled, with `--json` too. | connected | ext.tapir.settle |
 
 <a name="navigation"></a>
 ## Navigation
@@ -82,7 +85,7 @@ Route-table manipulation against the active `Navigator`. `tapir:dismiss_modals` 
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:navigate` | Navigate the running app to a named route via the active Navigator. | connected | ext.tapir.navigate |
+| `tapir:navigate` | Navigate the running app to a named route via the active Navigator. An unconfirmed route is a warning with exit 0; [`--until=<text>`](tapir-tap.md#waiting-for-the-result) waits for a text of the page and exits 1 when it does not appear. | connected | ext.tapir.navigate |
 | `tapir:navigate_back` | Pop the topmost route off the active Navigator (mirrors browser back). | connected | ext.tapir.navigate_back |
 | `tapir:get_routes` | Print the mounted Router's location (`uri`), the top page name and a title hint as JSON. | connected | ext.tapir.get_routes |
 | `tapir:dismiss_modals` | Dismiss all open modals, bottom sheets, and dialogs in the running app. | connected | ext.tapir.dismiss_modals |
@@ -96,7 +99,7 @@ The Playwright Locator surface: mint a re-resolvable `q<N>` handle backed by tex
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:find`](tapir-find.md) | Mint a re-resolvable q-handle by text / semanticsLabel / key (Playwright Locator pattern). | connected | ext.tapir.find |
+| [`tapir:find`](tapir-find.md) | Mint a re-resolvable q-handle by text / semanticsLabel / key (Playwright Locator pattern). A control with no label is found by its tooltip. | connected | ext.tapir.find |
 
 <a name="diagnostics"></a>
 ## Diagnostics
@@ -117,14 +120,18 @@ The one-shot bootstrap. Patches the consumer's `lib/main.dart`, then chains `dow
 | [`tapir:install`](tapir-install.md) | Wire TapirPlugin.install() into lib/main.dart AND chain dowel install + plugin:install so ./bin/dowel surfaces every tapir:* command (idempotent on re-run; Phase 2 chain is best-effort). | none | none |
 
 <a name="cdp"></a>
-## CDP
+## Viewport and devices
 
-Chrome DevTools Protocol commands that manipulate the browser viewport directly. Web target only; desktop and mobile no-op gracefully.
+Size and device of the running app, on `flutter-tester` and on Chrome with a CDP port. Any other device cannot be resized, and neither command can be a [`tapir:run`](tapir-run.md) step.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:device_profile` | Emulate a device profile (viewport + DPR + touch + user agent) via Chrome DevTools Protocol. The emulation lasts only as long as the command's CDP session, which closes on exit; only the window size stays. | none | none (CDP direct) |
-| `tapir:resize_viewport` | Resize the running Flutter web app viewport via Chrome DevTools Protocol. Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. | none | none (CDP direct) |
+| `tapir:device_profile` | Emulate a device profile. On `flutter-tester` it sets size, pixel ratio and target platform (iPhone and iPad iOS, Pixel android, desktop macOS), which stay until `--reset` or the end of the app. On Chrome (viewport + DPR + touch + user agent, via CDP) the emulation lasts only as long as the command's CDP session, which closes on exit; only the window size stays. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+| `tapir:resize_viewport` | Resize the running app. On `flutter-tester` `--width`, `--height` and `--dpr` (default 1) set the app's own view, which stays until `--reset` or the end of the app; `--mobile`, `--touch` and `--hold` change nothing there and the command says so. On Chrome it overrides the viewport through CDP, and Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+
+On `flutter-tester`, `--reset` on either command returns to the size and platform of the start. The view lasts through a hot restart: the size comes back about a second after it, and every verb that wakes frames waits for it. Exit `1` is bad input, an unreachable app or another project's session; `75` is an app still building, or one that has not registered `ext.tapir.*` yet.
+
+`ext.tapir.view` has no command or MCP tool of its own. It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform` name), or `reset=true`, answers `{width, height, dpr, platform}` once the size is in effect, and is `refused` (`-32001`) on any other target.
 
 <a name="click-variants"></a>
 ## Click variants
@@ -133,18 +140,18 @@ Pointer gestures that go beyond the primary tap. All three route through the act
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:double_click` | Fire a double-click at the widget identified by a snapshot ref. | connected | ext.tapir.double_click |
-| `tapir:triple_click` | Fire three primary clicks (~100ms apart) at the widget identified by --ref. | connected | ext.tapir.triple_click |
-| `tapir:right_click` | Fire a right (secondary mouse button) click at the widget identified by --ref. | connected | ext.tapir.right_click |
+| `tapir:double_click` | Fire a double-click at the target widget. | connected | ext.tapir.double_click |
+| `tapir:triple_click` | Fire three primary clicks (~100ms apart) at the target widget. | connected | ext.tapir.triple_click |
+| `tapir:right_click` | Fire a right (secondary mouse button) click at the target widget. | connected | ext.tapir.right_click |
 
 <a name="focus-and-blur"></a>
 ## Focus and blur
 
-Keyboard-focus shaping. `tapir:focus` requests focus on a ref; `tapir:blur` releases the currently focused widget.
+Keyboard-focus shaping. `tapir:focus` requests focus on the target widget; `tapir:blur` releases the currently focused widget.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:focus` | Request keyboard focus on the widget identified by --ref. | connected | ext.tapir.focus |
+| `tapir:focus` | Request keyboard focus on the target widget. | connected | ext.tapir.focus |
 | `tapir:blur` | Remove keyboard focus from the currently-focused widget. | connected | ext.tapir.blur |
 
 <a name="console-and-exceptions"></a>
@@ -167,7 +174,9 @@ exists that no `--limit` and no filter can reach. It stays on every later reply 
 bounded by the buffer. The merged list is ordered newest first by `time`.
 
 `tapir:exceptions` is similar: tapir's own `FlutterError.onError` capture (non-fatal errors including overflow)
-is always present; crumbs augments when wired.
+is always present; crumbs augments when wired. On `flutter-tester` an uncaught async error, which would end the
+process, is captured too and listed with library `uncaught async error`; a `PlatformDispatcher.onError` the app sets
+later replaces tapir's.
 
 The `--since=<iso8601>` flag on `tapir:exceptions` (and the matching `since` param on `tapir_exceptions` MCP)
 lets agents compute true before/after deltas: record the time before an action, then call
@@ -185,7 +194,7 @@ The Stagehand observe-once-act-many surface. Returns a structured candidate list
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:observe`](tapir-observe.md) | Return a structured candidate list of every interactive widget on screen (Stagehand observe-once-act-many; no server-side LLM). | connected | ext.tapir.observe |
+| [`tapir:observe`](tapir-observe.md) | Return a structured candidate list of every interactive widget on screen (Stagehand observe-once-act-many; no server-side LLM). `label` is the tooltip when a control has no label, and a checkbox, radio or switch carries `state` (`checked`, `unchecked`, `mixed`, `on`, `off`). | connected | ext.tapir.observe |
 
 <a name="hot-reload-and-snap"></a>
 ## Hot reload and snap
@@ -223,7 +232,7 @@ One measurement session and its drill-down. `tapir:perf_begin` opens it (`--mode
 <a name="boot-mode-and-deep-dives"></a>
 ## Boot mode and deep-dives
 
-`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile` and `tapir:resize_viewport` run with `CommandBoot.none` (the last two dial Chrome DevTools Protocol directly rather than the VM Service). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
+`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile` and `tapir:resize_viewport` run with `CommandBoot.none` (the last two dial Chrome DevTools Protocol on Chrome, and on `flutter-tester` dial the VM Service themselves). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
 
 These commands earn their own pages: [tapir:install](tapir-install.md), [tapir:run](tapir-run.md), [tapir:snap](tapir-snap.md), [tapir:tap](tapir-tap.md), [tapir:fill](tapir-fill.md), [tapir:reset_overlays](tapir-reset-overlays.md), [tapir:screenshot](tapir-screenshot.md), [tapir:find](tapir-find.md), [tapir:doctor](tapir-doctor.md), [tapir:observe](tapir-observe.md), [tapir:perf_begin](tapir-perf-begin.md), [tapir:perf_end](tapir-perf-end.md), [tapir:perf_insight](tapir-perf-insight.md), [tapir:perf_run](tapir-perf-run.md), [tapir:perf_compare](tapir-perf-compare.md), [tapir:perf_trace](tapir-perf-trace.md), [tapir:perf_campaign](tapir-perf-campaign.md). Slug rule: the URL replaces the `:` separator with `-`. The other commands share this index page; reach for `dart run dowel help <name>` for their full flag surface.
 

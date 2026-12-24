@@ -331,7 +331,8 @@ Future<void> _settleFrame() {
 }
 
 /// Presses `Escape` through [deliverKeyPress], so a focused `Shortcuts` or
-/// `Focus.onKeyEvent` hears it as it would a real press. Returns `true` when
+/// `Focus.onKeyEvent` hears it as it would a real press, also while the
+/// window is inactive and its focus is parked. Returns `true` when
 /// the press was delivered; `false` only when the binding has no key data
 /// handler, which is logged rather than raised because this layer is
 /// best-effort.

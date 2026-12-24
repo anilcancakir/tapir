@@ -19,7 +19,7 @@ Every `tapir:*` command `TapirDowelProvider.commands()` registers, run from a sh
 | `./bin/dowel <cmd>` | The default once `tapir:install` built it: an AOT binary that rebuilds itself when stale |
 | `dart run tapir <cmd>` | Before `./bin/dowel` exists; loads the tapir commands itself, slower to start |
 
-Start the app with dowel (`./bin/dowel start --device=<dev>`, add `--cdp-port=9222` on web) so the connected commands can find it.
+Start the app with dowel so the connected commands can find it: `./bin/dowel start --device=flutter-tester` for a test (no window, no browser). Use `--device=chrome --cdp-port=9222 --headless` instead when the user asks or the thing under test cannot run on the tester, and `--device=<dev>` for a native app.
 
 ## Output and exit codes
 
@@ -30,22 +30,25 @@ Default output depends on the verb:
 - JSON for `tapir:find`, `tapir:observe`, `tapir:get_routes`, `tapir:console`, `tapir:exceptions`, `tapir:reset_overlays` and `tapir:hot_reload_and_snap`.
 - A file for `tapir:screenshot` (`-o` is required) and `tapir:perf_trace` (prints the path).
 
-`--json` prints the raw envelope instead of the summary. It exists on `snap`, `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `fill`, `type`, `clear`, `press_key`, `focus`, `blur`, `scroll`, `set_checkbox`, `select_option`, `navigate`, `navigate_back`, `close_app`, `wait_for`, `wait_for_network_idle` and the perf verbs except `perf_trace`. Use it whenever output feeds a tool: `tapir:snap --json` is the way to read `grepLiteral`, `warnings`, `framesForced` and `renderErrors`.
+`--json` prints the raw envelope instead of the summary. It exists on `snap`, `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `fill`, `type`, `clear`, `press_key`, `focus`, `blur`, `scroll`, `set_checkbox`, `select_option`, `navigate`, `navigate_back`, `close_app`, `wait_for`, `wait_for_network_idle`, `settle` and the perf verbs except `perf_trace`. Use it whenever output feeds a tool: `tapir:snap --json` is the way to read `grepLiteral`, `warnings`, `framesForced` and `renderErrors`.
 
 Exit `0` is success and `1` is failure, including the verdicts a summary would hide:
 
 | Command | Exits 1 when |
 |:---|:---|
 | `tapir:wait_for`, `tapir:wait_for_network_idle` | The condition never resolved |
+| `tapir:settle` | `settled` is false (the line names the `reason`); with `--json` too |
 | `tapir:fill`, `tapir:type` | `effect.verified` is false (the summary names what the field holds); `--json` and `--includeSnapshot` print the response and exit 0 |
+| `tapir:tap`, `tapir:fill`, `tapir:press_key`, `tapir:navigate` with `--until` | The text did not appear, or the response has no `untilMatched` (the app runs an older tapir); with `--json` too. The action was sent: take a snapshot, do not repeat it. An unverified `fill` reports that instead, and then exits 1 in every output mode |
 | `tapir:set_checkbox` | `effect.verified` is false (the summary names the value read back); `--json` and `--includeSnapshot` print the response and exit 0 |
 | `tapir:hot_reload_and_snap` | `reloaded` is false (the JSON is still printed): a compile error, or no reload line in the `flutter run` log within 10 seconds |
+| `tapir:resize_viewport`, `tapir:device_profile` | Bad input, no `cdpPort` on a target other than `flutter-tester`, or on the tester an unreachable app or another project's session. A tester app still building, or not yet registering `ext.tapir.*`, exits `75` |
 | `tapir:perf_end` | The report is `refused` (the engine drew nothing; no metrics) |
 | `tapir:perf_compare` | An error-level regression |
 | `tapir:perf_campaign` | Any scenario failed |
 | `tapir:doctor` | The semantics row failed: the running app answered that its tree is off, or that it registers no `ext.tapir.*` at all (the other rows only warn or skip) |
 
-stderr carries errors, including the gate's reason substring, the frame-production banner when tapir could not force frames, a warning when `fill` or `type` wrote the `nearest` field, and a warning on `tapPointOutsideOwner`.
+stderr carries errors, including the gate's reason substring, the `--until` verdict (and a warning when the text was there before the action), the frame-production banner when tapir could not force frames, a warning when `fill` or `type` wrote the `nearest` field, and a warning on `tapPointOutsideOwner`.
 
 On web with a `cdpPort` in the session, `snap`, `observe`, `tap`, `fill`, `type`, `navigate`, `scroll` and `press_key` bring a hidden tab to front over CDP once. `snap` and `observe` are then called again; an acting verb is not repeated, since its gesture may already have run, and a stderr notice asks for a `tapir:snap`.
 
@@ -53,12 +56,13 @@ On web with a `cdpPort` in the session, `snap`, `observe`, `tap`, `fill`, `type`
 
 | Flag | Default | On |
 |:---|:---|:---|
-| `--ref=<eN or qN>` | required | The ref-taking verbs |
+| `--ref=<eN or qN>`, `--find=<label>`, `--find-key=<key>` | exactly one | The ref-taking verbs; `screenshot` takes at most one. `--find` and `--find-key` reach the app as `ref=text=<label>` and `ref=key=<value>`; `drag` takes a selector string in `--fromRef` / `--toRef` instead |
 | `--[no-]checkStable`, `--[no-]checkReceivesEvents` | on | `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `type`, `fill`, `set_checkbox` |
-| `--includeSnapshot` | off (the MCP tools default it on) | The action verbs; prints the envelope with the post-action snapshot |
+| `--includeSnapshot` | off (the MCP tools default it on) | The action verbs; prints the envelope with the post-action snapshot, or with `--until` the summary and then the tree |
+| `--until=<text>`, `--untilTimeoutMs=<n>` | none, 3000 | `tap`, `fill`, `press_key`, `navigate`; waits for a `Text` with exactly that data on the active route, then takes the snapshot |
 | `--snapshot=full\|diff\|none` | none | `tap`, `fill`, `type`, `navigate`, `scroll`; prints the snapshot after the summary and overrides `--includeSnapshot` |
 
-Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), except `tapir:drag`, which takes `--fromRef` and `--toRef` (`--startRef` and `--endRef` also work).
+Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), except `--find` and `--find-key` (the `ref` parameter over MCP) and `tapir:drag`, which takes `--fromRef` and `--toRef` (`--startRef` and `--endRef` also work).
 
 ## Commands by family
 
@@ -78,12 +82,16 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:find --key="login-submit"
 ```
 
-`tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to `--ref` and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers `--ref` captures, because a full-viewport browser capture carries no frame signal.
+A node with no label prints and is found under its tooltip, and `tapir:snap` marks a control's state after the ref (`[checked]`, `[unchecked]`, `[mixed]`, `[on]`, `[off]`; `tapir:observe` adds `state`).
+
+An in-app capture (every target except a `--cdp-port` web session) is two image pixels per logical pixel, whatever the device pixel ratio. `tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to the target widget and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers widget captures, because a full-viewport browser capture carries no frame signal.
 
 ### Pointer
 
 ```bash
-./bin/dowel tapir:tap --ref=e7
+./bin/dowel tapir:tap --find="Sign in"                  # no snapshot needed
+./bin/dowel tapir:tap --find-key=save-button
+./bin/dowel tapir:tap --ref=e7                          # a ref from tapir:snap
 ./bin/dowel tapir:tap --ref=q3 --no-checkStable         # an intentionally animated target
 ./bin/dowel tapir:tap --ref=e7 --snapshot=diff
 ./bin/dowel tapir:tap --ref=e7 --until="Saved"          # --untilTimeoutMs, default 3000
@@ -98,17 +106,20 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ### Text and keys
 
 ```bash
-./bin/dowel tapir:fill --ref=e4 --text="user@example.com"   # focus, clear, type, settle
+./bin/dowel tapir:fill --find=Email --text="user@example.com"   # focus, clear, type, settle
 ./bin/dowel tapir:fill --ref=q3 --text=""                   # clear
 ./bin/dowel tapir:type --ref=e4 --text="user@example.com"
 ./bin/dowel tapir:clear --ref=e4
 ./bin/dowel tapir:press_key --key=Enter
 ./bin/dowel tapir:press_key --key=S --modifiers=control,shift
+./bin/dowel tapir:press_key --key=Enter --until="Results"
 ./bin/dowel tapir:focus --ref=e4
 ./bin/dowel tapir:blur
 ```
 
 `fill`, `type` and `clear` refuse a ref that is a button, checkbox, radio, switch, slider or link (`ref eN is a <role>, not a text field`).
+
+`press_key` works while the window is behind another: `Pressed Enter (gave focus back to "Email")`. `(no widget consumed the key; it went to "...")` is not a failure and exits 0, since a shortcut can act without consuming the key; take a `tapir:snap` to see the effect.
 
 ### Form controls and scroll
 
@@ -128,14 +139,17 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:wait_for --textGone="Loading" --timeoutMs=10000
 ./bin/dowel tapir:wait_for --expression="Order placed"      # matched as text, not evaluated
 ./bin/dowel tapir:wait_for_network_idle --idleMs=800 --timeoutMs=8000 --pollIntervalMs=200
+./bin/dowel tapir:settle --timeoutMs=5000                   # no text to wait for: the screen stops drawing
 ```
+
+`settle` is for a change whose text you do not know (`--until` and `wait_for` come first). It exits 0 once no frame is scheduled and no animation runs for 300 ms (a focused iOS field's caret does not count), and 1 with a `reason` otherwise: `animation still running`, or `frames disabled` for a hidden app that could not be woken. It watches frames only, so a request or a timer can still change the screen.
 
 `wait_for_network_idle` reads the in-flight count through `pendingHttpCountReader`, which an app can replace with its own counter or point at the separate `crumbs` package (`() => CrumbsStore.pendingHttpCount`). The count is zero unless an adapter or a reader the app installs reports one (`MagicHttpFacadeAdapter` from `magic_devtools` is one; an interceptor that only calls `CrumbsStore.recordHttp` counts nothing), so without that it succeeds after `ceil(idleMs / pollIntervalMs)` consecutive zero samples (about `idleMs`; the first sample counts, and a request that starts and finishes between two samples is not seen). `timeoutMs` is checked only after a poll sample, so a window that completes at or after `timeoutMs` still succeeds, and a timeout needs `timeoutMs` to run out before the window completes (200 ms or less with the defaults); with no reader or adapter installed, assume it always reports idle.
 
 ### Navigation and overlays
 
 ```bash
-./bin/dowel tapir:navigate --route=/login
+./bin/dowel tapir:navigate --route=/login --until="Sign in"
 ./bin/dowel tapir:navigate_back
 ./bin/dowel tapir:get_routes
 ./bin/dowel tapir:dismiss_modals                            # pop every PopupRoute
@@ -156,25 +170,28 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ### Batch and reload
 
 ```bash
-./bin/dowel tapir:run "tap --ref=q3" "fill --ref=q1 --text=\"a b\"" "snap --grep Total"
+./bin/dowel tapir:run "tap --find=Add" "fill --find=Name --text=\"a b\"" "snap --grep Total"
 ./bin/dowel tapir:run --continue "press_key --key=Escape" "snap"
 ./bin/dowel tapir:hot_reload_and_snap
 ./bin/dowel tapir:hot_reload_and_snap --no-screenshot
 ```
 
-`tapir:run` runs the steps in one process and one VM connection, prints one `[i/n] <step> ok: <first line>` per step and then the last step's output, and stops at the first failure with `step N failed (exit C): <step>` and that exit code; `--continue` runs every step and exits with the first non-zero code.
+`tapir:run` runs the steps in one process and one VM connection, prints one `[i/n] <step> ok: <first line>` per step and then the last step's output, and stops at the first failure with `step N failed (exit C): <step>` and that exit code; `--continue` runs every step and exits with the first non-zero code. A step whose `--until` text did not appear is a failed step.
 
-### Viewport and devices (web, needs `--cdp-port`)
+### Viewport and devices (flutter-tester, or Chrome with `--cdp-port`)
 
 ```bash
-./bin/dowel tapir:device_profile --list                     # no Chrome needed
+./bin/dowel tapir:device_profile --list                     # no app needed
 ./bin/dowel tapir:device_profile --preset=iphone-15-pro
 ./bin/dowel tapir:device_profile --reset
-./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=3.0 --mobile --touch --hold &
+./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=2   # flutter-tester
+./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=3.0 --mobile --touch --hold &   # Chrome
 ./bin/dowel tapir:resize_viewport --reset
 ```
 
-An `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive.
+On `flutter-tester` a resize sets size and pixel ratio (`--dpr` defaults to 1) and leaves the platform alone; a preset also sets the platform (iPhone and iPad iOS, Pixel android, desktop macOS). The view stays, through a hot restart too, until `--reset` (the size and platform of the start) or the end of the app, and `--mobile`, `--touch` and `--hold` change nothing there. Any other device cannot be resized. Neither verb can be a `tapir:run` step.
+
+In Chrome an `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive.
 
 ## Performance
 
@@ -210,8 +227,7 @@ dart run tapir tapir:install
 ```bash
 set -e
 ./bin/dowel tapir:snap > /dev/null                         # baseline for the diff
-./bin/dowel tapir:tap --ref=e7 --snapshot=diff
-./bin/dowel tapir:wait_for --text="Saved" --timeoutMs=8000
+./bin/dowel tapir:tap --find=Save --until="Saved" --untilTimeoutMs=8000 --snapshot=diff
 ./bin/dowel tapir:observe --roles=button | jq -r '.candidates[].label'
 ./bin/dowel tapir:tap --ref=e7 --json | jq '.effect.changed'
 ```

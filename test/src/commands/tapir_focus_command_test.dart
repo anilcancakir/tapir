@@ -57,6 +57,15 @@ void main() {
       expect(ctx.lastParams, containsPair('ref', 'e1'));
     });
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Name'}),
+        output: BufferedOutput(),
+      );
+      await TapirFocusCommand().handle(ctx);
+      expect(ctx.lastParams, containsPair('ref', 'text=Name'));
+    });
+
     test('handle returns exit=1 when --ref is missing', () async {
       final ctx = _StubContext(
         input: MapInput(const {}),

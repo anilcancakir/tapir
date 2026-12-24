@@ -7,6 +7,7 @@ How to recover when an action is refused or a ref goes stale: the gate step by s
 - [The gate, step by step](#the-gate-step-by-step)
 - [The error shape](#the-error-shape)
 - [Ref lifecycles](#ref-lifecycles)
+- [Selectors in place of a ref](#selectors-in-place-of-a-ref)
 - [Snap or observe](#snap-or-observe)
 - [When to switch a check off](#when-to-switch-a-check-off)
 - [semanticsLabel exact match and over-match](#semanticslabel-exact-match-and-over-match)
@@ -19,7 +20,7 @@ How to recover when an action is refused or a ref goes stale: the gate step by s
 
 The element behind the ref has no render object, or Flutter reports it inactive. Reason `defunct (element no longer mounted)`; an element that is still mounted but detached gives `defunct (element no longer attached to a render object)`. Both texts are frozen, word for word, so you may branch on the whole reason or on `defunct`.
 
-The node left the tree (navigation, list rebuild, conditional render). A labelled `e<N>` has already been tried for relocation by then (see below), so `defunct` means the namesake count or the route changed, or the ref had no label. Re-snap and pick a fresh ref. A `q<N>` that matches nothing fails as a stale handle instead.
+The node left the tree (navigation, list rebuild, conditional render). A labelled `e<N>` has already been tried for relocation by then (see below), so `defunct` means the namesake count or the route changed, or the ref had no label or tooltip. Re-snap and pick a fresh ref. A `q<N>` that matches nothing fails as a stale handle instead.
 
 ### 1. Enabled
 
@@ -99,7 +100,7 @@ Call `tapir_find` or `tapir_observe` again with broader or different predicates;
 
 - Minted by `tapir_snap`, one per interactive Semantics node (button, textbox, checkbox, link, heading, image). The same node in consecutive snaps keeps its token.
 - Resolved against the element captured at snap time, so it goes stale when that node unmounts.
-- A labelled ref carries a binding: a label query, its index, and the number of nodes with that label at snap time. When the element is gone the action re-runs the query and trusts the hit only if the live tree has the same number of namesakes on the same route; the ref then points at the new control and the response lists it in `reresolved`. A different count (a list that grew or shrank) or another route fails as `defunct`. The query has no role, so a node of another role with the same label in the same slot could match.
+- A labelled ref (here and below, a control with no label counts under its tooltip) carries a binding: a label query, its index, and the number of nodes with that label at snap time. When the element is gone the action re-runs the query and trusts the hit only if the live tree has the same number of namesakes on the same route; the ref then points at the new control and the response lists it in `reresolved`. A different count (a list that grew or shrank) or another route fails as `defunct`. The query has no role, so a node of another role with the same label in the same slot could match.
 - Use one right after the snap that minted it, on a static screen, for a one-off action.
 
 ### `q<N>`, query handles
@@ -111,7 +112,24 @@ Call `tapir_find` or `tapir_observe` again with broader or different predicates;
 
 ### Disjoint spaces
 
-`e<N>` and `q<N>` never share a token, and a token is never guessed: the next number is not a valid ref until a tool mints it. A handler treats a `q`-prefixed token as a query and anything else as a snapshot ref.
+`e<N>` and `q<N>` never share a token, and a token is never guessed: the next number is not a valid ref until a tool mints it. A handler treats a `ref` containing `=` as a selector, a `q`-prefixed token as a query and anything else as a snapshot ref. Every verb resolves through the same rules, `scroll` and `select_option` included: a `ref` that names nothing is an error, never a scroll of the first list or a change to the first dropdown.
+
+## Selectors in place of a ref
+
+`ref: "text=<label>"` and `ref: "key=<value>"` work wherever a verb takes a `ref` to act on (`startRef` and `endRef` of `drag` too, but not `within`). One call then finds the control and acts on it, with no `tapir_find` first:
+
+```text
+tapir_tap  { ref: "text=Save" }
+tapir_fill { ref: "text=Email", text: "a@example.com" }
+```
+
+- `text=` is an exact, case-sensitive match on a semantics label (the tooltip when there is none) or a `Text`; `key=` compares like `tapir_find`'s `key`. The value starts after the first `=`.
+- Only the active route(s) count. Covered routes, `Offstage` subtrees, hidden `IndexedStack` children and kept-alive tab pages are skipped. A list row that is built but scrolled out of view counts, and the gate scrolls to it; a row that is not built yet does not, so scroll first.
+- A page under a dialog still counts, and the gate then answers `obscured`. When the dialog shows the same label, `text=` takes the dialog's.
+- One interactive match beats plain text: a title and a button that both read "Delete" give the button.
+- Several interactive matches, or several with none interactive, are `refused`. The message lists each label and rect. Take the ref of the right one from `tapir_snap`, or use a unique `key=`; repeating the call gives the same answer.
+- No match is `not_found`, with close labels in `suggestions` for `text=`. An unknown prefix or an empty value is `invalid_param`.
+- It is resolved once per call and mints no token; a response that has a `ref` echoes the selector there. A selector is matched afresh on every call.
 
 ## Snap or observe
 

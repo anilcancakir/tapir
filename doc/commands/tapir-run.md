@@ -33,7 +33,7 @@ dart run tapir tapir:run [--continue] "<step>" ["<step>" ...]
 <a name="step-grammar"></a>
 ## Step grammar
 
-A step is a verb followed by the options of that verb, for example `tap --ref=e5` or `fill --ref=q1 --text="a b"`.
+A step is a verb followed by the options of that verb, for example `tap --find="Sign in"` or `fill --find=Email --text="a b"`.
 
 - The line is split the way a POSIX shell would: whitespace separates tokens, single quotes keep everything literal, double quotes keep whitespace and honour `\"` and `\\`, and a backslash outside quotes escapes the next character. An unterminated quote or a trailing backslash fails that step.
 - A bare verb gets the `tapir:` prefix (`tap` means `tapir:tap`). A name with a colon is used as given.
@@ -47,7 +47,9 @@ Three kinds of step are rejected, each as a failed step with exit `1`:
 
 A step that ends or restarts the app (`tapir:close_app`, `tapir:perf_run`) is accepted, but every later step then talks to a dead connection and fails, so make it the last step.
 
-A step that fails does so with the verb's own exit code (`tap` with no `--ref` returns `1` from its own check) and a verb that throws exits `3`; the batch carries on only with `--continue`.
+A step that fails does so with the verb's own exit code (`tap` with no target returns `1` from its own check) and a verb that throws exits `3`; the batch carries on only with `--continue`.
+
+`--until=<text>` on a `tap`, `fill`, `press_key` or `navigate` step makes the batch wait for that text before the next step. When it does not appear the step exits `1`, so the batch stops there: the action itself was sent, so take a snapshot rather than running the batch again. See [Waiting for the result](tapir-tap.md#waiting-for-the-result).
 
 ---
 
@@ -115,8 +117,8 @@ The response is the same text the CLI prints.
 
 `eN` refs are scoped to one snapshot, and a batch cannot read a snapshot it has not taken yet. So:
 
-- Use refs you already hold from a snapshot taken before the call.
-- Between steps that change the screen, prefer a `q<N>` handle (`tapir:find`), `--text` or `--key`, which survive a rebuild, over an `eN` ref the first step may invalidate.
+- Between steps that change the screen, prefer `--find`, `--find-key` or a `q<N>` handle (`tapir:find`), which survive a rebuild, over an `eN` ref the first step may invalidate.
+- Otherwise use refs you already hold from a snapshot taken before the call.
 - End the batch with `snap` (or a `--snapshot=diff` action) and read the new refs from its output.
 - Add `--snapshot=diff` to the last action step to see only what the batch changed; see [tapir:tap](tapir-tap.md).
 
@@ -129,9 +131,9 @@ The response is the same text the CLI prints.
 
 ```bash
 dart run tapir tapir:run \
-  "fill --ref=q1 --text=alice@example.com" \
-  "fill --ref=q2 --text=hunter2" \
-  "tap --ref=q3" \
+  "fill --find=Email --text=alice@example.com" \
+  "fill --find=Password --text=hunter2" \
+  "tap --find='Sign in' --until='Welcome back'" \
   "snap --interactiveOnly"
 ```
 

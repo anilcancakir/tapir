@@ -2,6 +2,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/widgets.dart';
 
+import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
@@ -88,6 +89,8 @@ Future<developer.ServiceExtensionResponse> tapirFocusHandler(
     };
     await _appendSnapshotIfRequested(payload, params);
     return tapirResult(payload);
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   } catch (e, stackTrace) {
     developer.log(
       '[tapir] ext.tapir.focus error: $e\n$stackTrace',

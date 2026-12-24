@@ -9,6 +9,11 @@ import 'tapir_log_capture.dart';
 import 'tapir_navigate_adapter.dart';
 import 'tapir_snapshot_enricher.dart';
 import 'extensions/register_tapir_extensions.dart';
+// `dart:ffi` and `dart:io` do not exist on the web.
+import 'utils/process_mute.dart'
+    if (dart.library.ffi) 'utils/process_mute_io.dart';
+import 'utils/tester_view.dart'
+    if (dart.library.io) 'utils/tester_view_io.dart';
 
 /// tapir plugin install entry. Idempotent.
 ///
@@ -98,6 +103,9 @@ class TapirPlugin {
     }
     _installCount++;
 
+    // Before runApp(), so an app dowel started silent never plays a sound.
+    muteProcessIfAsked();
+
     // A fresh id for this run of main(), minted before the extension that
     // reports it registers: tapir:perf_run tells a restarted app by it.
     _bootId = mintTapirBootId();
@@ -111,6 +119,10 @@ class TapirPlugin {
     // Capture non-fatal FlutterErrors (incl. overflow) so ext.tapir.exceptions
     // surfaces them without crumbs. Chains the prior handler.
     installErrorCapture();
+
+    // On flutter-tester, the size set before a hot restart. After the
+    // capture, so a failure shows in tapir:exceptions.
+    restoreTesterView();
 
     // Capture debugPrint output so ext.tapir.console surfaces logs even when
     // crumbs is absent. Chains the prior debugPrint callback.

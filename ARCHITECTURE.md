@@ -57,17 +57,19 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 Install:
 
 1. The consumer's `main()` calls `TapirPlugin.install()` before `runApp`; a second call only logs: `lib/src/tapir_plugin.dart:TapirPlugin.install`
-2. It mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`
+2. On macOS it first mutes the process when the environment holds `DOWEL_MUTED=1` (a conditional import keeps `dart:ffi` off the web): `lib/src/utils/process_mute_io.dart:muteProcessIfAsked`. It then mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`. On `flutter-tester` the error capture also takes `PlatformDispatcher.onError`, because an uncaught error ends that process, and the view set before a hot restart is applied again: `lib/src/utils/tester_view_io.dart:restoreTesterView`
 3. `plugin:install tapir` wires `TapirDowelProvider` into the consumer's `lib/app/_plugins.g.dart`, so `dowel mcp:serve` surfaces the `tapir_*` tools: `install.yaml`
 
 A tap (the other pointer and text verbs follow the same path):
 
 1. The command calls the extension; `tap`, `type`, `fill`, `scroll`, `press_key`, `navigate`, `snap` and `observe` go through `callExtensionVisible`: `lib/src/commands/web_visibility.dart:callExtensionVisible`
 2. The wrapper wakes a hidden window (`ensureFramesProduced`, unless the verb registered with `ensureFrames: false`) and opens the zone that carries per-call state: `lib/src/utils/tapir_register.dart:wrapTapirHandler`
-3. The handler resolves the ref, relocating a stale `e<N>` through its `RefBinding` and re-walking a `q<N>`: `lib/src/extensions/ext_pointer.dart:resolveRefForAction`
+3. The handler resolves the ref once, relocating a stale `e<N>` through its `RefBinding`, re-walking a `q<N>`, and matching a `text=` or `key=` selector against the active route(s) with no token minted; a ref that names no single widget throws a `TapirTargetException`. `scroll` and `select_option` resolve the same way and skip step 4: `lib/src/extensions/ext_pointer.dart:resolveRefForAction`, `lib/src/extensions/ext_find.dart:resolveSelector`
 4. The gate throws a `TapirActionabilityException` or returns an `ActionabilityReport`; its hit probe and the dispatch point are the centre of the part of the rect inside the viewport. `set_checkbox` gates the control whose state it read, not the ref, and only when the state differs: `lib/src/utils/actionability_gate.dart:ensureActionable`, `lib/src/extensions/ext_checkbox.dart`
 5. The handler dispatches the event, settles two frames through `awaitFramesOrTimeout`, and reads the result back into an `effect` block: `lib/src/utils/effect_report.dart`
-6. `snapshotForAction` attaches a snapshot as the `snapshot` param asks, and `tapirResult` stamps the per-call diagnostics: `lib/src/extensions/ext_snapshot.dart:snapshotForAction`, `lib/src/utils/tapir_response.dart:tapirResult`
+6. With `until`, the handler has read the text before the pointer went out and waits for it now, on the active route(s) only: `lib/src/utils/until.dart:UntilText`. Then `snapshotForAction` attaches a snapshot as the `snapshot` param asks, and `tapirResult` stamps the per-call diagnostics: `lib/src/extensions/ext_snapshot.dart:snapshotForAction`, `lib/src/utils/tapir_response.dart:tapirResult`
+
+A key press (`press_key`, and the Escape of `reset_overlays`) targets no ref, so a focus step takes the place of steps 3 and 4 of a tap: when primary focus sits on the root scope, where Flutter parks it while the app is inactive, the root scope is asked for focus and hands it to the node it remembers, with no lifecycle message sent. The press then goes through `onKeyData`, and a temporary early and late handler pair, removed in a `finally`, reads whether a focus node consumed it: `lib/src/utils/key_press.dart:deliverKeyPress`. `parkedFocusNode` in the same file gives `tapir:snap` its parked-focus line.
 
 Frame production is off (hidden web tab):
 
@@ -95,6 +97,9 @@ Hot reload:
 | The snapshot baseline lives in `ext_snapshot.dart` module state | The `RefRegistry` surface is frozen, and a filtered snap never records it | A field on `RefRegistry` | Active |
 | Gate step 5 proceeds on `indeterminate` and reports `overlapCandidates` | On Flutter Web, DWDS pipes hit tests through a snapshot view that does not mirror the live subtree, so the path can hold only the root render view; refusing would break every valid web tap | Refusing on an empty or root-only path | Active |
 | An `observe` handle carries `TapirQuery.matchIndex`; `find` answers the first match and reports the total | An `observe` predicate is derived from a node the walk already holds, so without an index every namesake resolves to the first; a `find` predicate is chosen, so the next move belongs to the caller | Resolving by label alone | Active |
+| A selector walks the elements with `visitActiveElements` instead of Flutter's `debugVisitOnstageChildren` | Flutter's walk also drops list rows that are built but scrolled out of view, which a tap can scroll to | The SDK walk; the whole tree `find` searches, where a covered route's twin matches | Active |
+| A selector with several candidates is refused | Nothing in the call says which one was meant, so a first match could act on the wrong widget and report success | Acting on the first match, as `find` does | Active |
+| `ext.tapir.settle` samples the frame signals with `Future.delayed` and keeps the frame wake | `endOfFrame` schedules the frame the wait is meant to see stop; the wake counts only when a frame ran, so a hidden app tapir cannot wake still answers `frames disabled` | Registering with `ensureFrames: false`, which refuses a hidden window every other verb wakes | Active |
 | `tapir:screenshot` goes over CDP when the session has a `cdpPort` | The in-isolate capture hangs under CanvasKit and DWDS; the `tapir_screenshot` MCP tool still calls `ext.tapir.screenshot` in the isolate | One path for every target | Active |
 | Perf data reaches tapir through pointers the host assigns | Tapir depends on none of the packages that feed it, so the dependency points from them to tapir | A tapir dependency on `magic` or `wind_kit` | Active |
 
@@ -102,8 +107,9 @@ Hot reload:
 
 | To change | Touch | Also check |
 |:-----------|:-------|:------------|
-| The snapshot line format or a merged-node rule | `ext_snapshot.dart`, `ext_observe.dart` | They list nodes in separate walks, so a rule in one needs the other; `utils/snapshot_diff.dart` parses the `[ref=eN]` lines; both print `tapOwner` through `tapOwnerBounds` in `utils/tap_owner.dart` |
+| The snapshot line format or a merged-node rule | `ext_snapshot.dart`, `ext_observe.dart` | They list nodes in separate walks, so a rule in one needs the other; `utils/snapshot_diff.dart` parses the `[ref=eN]` lines and their trailing markers; both print `tapOwner` through `tapOwnerBounds` in `utils/tap_owner.dart` |
 | Which field a ref writes | `ext_text_input.dart` | `ext_fill.dart` shares `resolveTextFieldTarget` and `refuseNonTextRef` |
+| What a `ref` may be, or what a selector matches | `ext_pointer.dart` (`resolveRefForAction`), `ext_find.dart` (`resolveSelector`, `visitActiveElements`) | A new way to fail is a `TapirTargetException` subclass with its type in `TapirErrorEnvelope.fromTarget`; `find`, `wait_for` and `within` use their own walks |
 | A gate precondition or the hit probe | `utils/actionability_gate.dart`, `utils/viewport_visibility.dart` | `probeHitAt` also feeds `ext_snapshot.dart` (`[occluded]`), `ext_observe.dart` (`occluded`) and `tap_owner.dart`; both `defunct` reasons are frozen text, like the others |
 | An error type or its code | `utils/error_envelope.dart` | `type` is a closed set that `doc/reference/actionability-gate.md` and `skills/tapir/` list; the gate's reasons map to a type in `fromActionabilityReason` |
 | A key every success response carries | `utils/tapir_response.dart` (`tapirResult`) | Per-call state travels in a zone value set by `tapir_register.dart`, never a parameter |
@@ -112,13 +118,13 @@ Hot reload:
 
 ## Cross-cutting
 
-- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them.
+- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them. The view of a `flutter-tester` app is the exception: a file in the directory `flutter run` makes for the run carries it over (`testerStateFile`), and every verb that wakes frames waits until it is back (`pendingTesterView`).
 - A success means dispatched, not received: `tap`, the text verbs, `scroll`, `select_option` and `set_checkbox` read the result back into an `effect` block through `utils/effect_report.dart`. A coordinate tap carries no `effect`, a ref tap omits it when the read-back throws, and a text write can report `effect.verified: false` when a formatter rejects the input.
 
 ## Traps
 
 - `ext_modal_router.dart:_settleFrame` carries its own 200 ms `endOfFrame.timeout` instead of calling `awaitFrameOrTimeout`: bounded, but a second copy of the bound.
-- `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`
+- `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`. On `flutter-tester` both verbs call `ext.tapir.view` instead, and the view stays.
 - `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none: `lib/src/extensions/ext_screenshot.dart`
 
-Last reviewed: 2026-11-14 after the 1.0.0 surface freeze (error types, the checkbox gate, the named-symbol barrel).
+Last reviewed: 2026-12-24 after the `flutter-tester` view and the silent start.

@@ -119,6 +119,17 @@ void main() {
       expect(ctx.lastParams, containsPair('value', 'true'));
     });
 
+    test('--find-key reaches the extension as a key= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find-key': 'terms', 'value': 'true'}),
+        output: BufferedOutput(),
+      );
+
+      await TapirSetCheckboxCommand().handle(ctx);
+
+      expect(ctx.lastParams, containsPair('ref', 'key=terms'));
+    });
+
     test('handle returns 0 on success', () async {
       final ctx = _StubContext(
         input: MapInput(const {'ref': 'e5', 'value': 'false'}),

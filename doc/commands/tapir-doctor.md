@@ -147,6 +147,8 @@ Expected output (illustrative):
 
 Exit code: `0`.
 
+On a `flutter-tester` session the CDP row reads `Skipped (flutter-tester has no Chrome; tapir:resize_viewport and tapir:device_profile work without it)`.
+
 ### 2. Pre-flight before the app is started
 
 ```bash

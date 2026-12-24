@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,102 @@ void main() {
   group('tapirFillHandler', () {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);
+
+    // The hint joins the semantics label once the field is focused and empty,
+    // so the label the caller sent stops matching between clear and type.
+    for (final bool filled in <bool>[true, false]) {
+      testWidgets('text= reaches the field with a label and a hint that is '
+          '${filled ? 'filled' : 'focused and empty'}', (
+        WidgetTester tester,
+      ) async {
+        final TextEditingController other = TextEditingController(text: 'x');
+        final TextEditingController email = TextEditingController(
+          text: filled ? 'old@x.com' : '',
+        );
+        addTearDown(other.dispose);
+        addTearDown(email.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  TextField(
+                    controller: other,
+                    decoration: const InputDecoration(labelText: 'Name'),
+                  ),
+                  TextField(
+                    controller: email,
+                    autofocus: !filled,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@x.com',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final future = tapirFillHandler('ext.tapir.fill', <String, String>{
+          'ref': 'text=Email',
+          'text': 'new@x.com',
+          'includeSnapshot': 'false',
+        });
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        final developer.ServiceExtensionResponse response = await future;
+
+        expect(response.errorDetail, isNull);
+        expect(email.text, 'new@x.com');
+        expect(other.text, 'x');
+        final Map<String, dynamic> json =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect(json['ref'], 'text=Email');
+        expect((json['effect'] as Map<String, dynamic>)['verified'], isTrue);
+      });
+    }
+
+    testWidgets('an ambiguous selector clears nothing', (
+      WidgetTester tester,
+    ) async {
+      final TextEditingController first = TextEditingController(text: 'a');
+      final TextEditingController second = TextEditingController(text: 'b');
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                for (final TextEditingController c in <TextEditingController>[
+                  first,
+                  second,
+                ])
+                  TextField(
+                    controller: c,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final developer.ServiceExtensionResponse response =
+          await tapirFillHandler('ext.tapir.fill', const <String, String>{
+            'ref': 'text=Email',
+            'text': 'new',
+          });
+
+      expect(
+        parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+        'refused',
+      );
+      expect(<String>[first.text, second.text], <String>['a', 'b']);
+    });
 
     testWidgets(
       'focus + clear + type into a TextField in one call returns the typed text',
@@ -421,6 +518,223 @@ void main() {
         semantics.dispose();
       },
     );
+  });
+
+  testWidgets('tapirFillHandler fills a keyed field inside a tappable tile', (
+    WidgetTester tester,
+  ) async {
+    RefRegistry.resetForTesting();
+    addTearDown(RefRegistry.resetForTesting);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final TextEditingController name = TextEditingController(text: 'old');
+    addTearDown(name.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListTile(
+            onTap: () {},
+            title: TextField(
+              key: const ValueKey<String>('name'),
+              controller: name,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final response = await _drive(
+      tester,
+      tapirFillHandler(
+        'ext.tapir.fill',
+        _quietParams(
+          RefRegistry.registerQuery(const TapirQuery(keyValue: 'name')),
+          'new',
+        ),
+      ),
+    );
+
+    expect(response.errorDetail, isNull);
+    expect(name.text, 'new');
+    semantics.dispose();
+  });
+
+  group('tapirFillHandler, refused, leaves the field as it was:', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final (String state, bool enabled, String reason)
+        in <(String, bool, String)>[
+          ('disabled', false, 'not enabled'),
+          ('covered', true, 'obscured by other widget'),
+        ]) {
+      testWidgets(state, (WidgetTester tester) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        final TextEditingController email = TextEditingController(text: 'old');
+        final FocusNode focus = FocusNode();
+        addTearDown(email.dispose);
+        addTearDown(focus.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Stack(
+                children: <Widget>[
+                  TextField(
+                    controller: email,
+                    focusNode: focus,
+                    enabled: enabled,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                  ),
+                  if (enabled)
+                    const Positioned.fill(
+                      child: ExcludeSemantics(
+                        child: ColoredBox(color: Color(0xFF000000)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final response = await _drive(
+          tester,
+          tapirFillHandler('ext.tapir.fill', <String, String>{
+            'ref': 'text=Email',
+            'text': 'new',
+            'includeSnapshot': 'false',
+          }),
+        );
+
+        expect(
+          parseMessageFromErrorDetail(response.errorDetail ?? ''),
+          contains(reason),
+        );
+        expect(email.text, 'old');
+        expect(focus.hasFocus, isFalse);
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('named by a text inside a tile that holds a button', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      final TextEditingController search = TextEditingController(text: 'old');
+      addTearDown(search.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                TextField(controller: search),
+                ListTile(
+                  title: const Text('Email'),
+                  subtitle: const Text('Work'),
+                  onTap: () {},
+                  trailing: IconButton(
+                    onPressed: () {},
+                    icon: const Icon(Icons.edit),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final response = await _drive(
+        tester,
+        tapirFillHandler(
+          'ext.tapir.fill',
+          _quietParams('text=Email', 'a@x.com'),
+        ),
+      );
+
+      expect(
+        parseMessageFromErrorDetail(response.errorDetail ?? ''),
+        contains('is a button, not a text field'),
+      );
+      expect(search.text, 'old');
+      semantics.dispose();
+    });
+  });
+
+  group('tapirFillHandler until', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    /// Fills a field whose form shows `Looks good` once it changes, and
+    /// answers the payload and the time the call took on the fake clock.
+    Future<(Map<String, dynamic>, int)> fill(
+      WidgetTester tester, {
+      List<TextInputFormatter> formatters = const <TextInputFormatter>[],
+    }) async {
+      String value = '';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) => Column(
+                children: <Widget>[
+                  TextField(
+                    key: const ValueKey<String>('field'),
+                    inputFormatters: formatters,
+                    onChanged: (String text) => setState(() => value = text),
+                  ),
+                  if (value.isNotEmpty) const Text('Looks good'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      bool done = false;
+      final Future<developer.ServiceExtensionResponse> future =
+          tapirFillHandler('ext.tapir.fill', const <String, String>{
+            'ref': 'key=field',
+            'text': 'abc',
+            'includeSnapshot': 'false',
+            'until': 'Looks good',
+            'untilTimeoutMs': '2000',
+          });
+      unawaited(future.whenComplete(() => done = true));
+      int elapsedMs = 0;
+      while (!done && elapsedMs < 6000) {
+        await tester.pump(const Duration(milliseconds: 50));
+        elapsedMs += 50;
+      }
+
+      return (
+        jsonDecode((await future).result!) as Map<String, dynamic>,
+        elapsedMs,
+      );
+    }
+
+    testWidgets('reports the text the write brought up', (
+      WidgetTester tester,
+    ) async {
+      final (Map<String, dynamic> json, _) = await fill(tester);
+
+      expect((json['effect'] as Map<String, dynamic>)['verified'], isTrue);
+      expect(json['alreadyPresent'], isFalse);
+      expect(json['untilMatched'], isTrue);
+    });
+
+    testWidgets('does not wait after a write that did not stick', (
+      WidgetTester tester,
+    ) async {
+      final (Map<String, dynamic> json, int elapsedMs) = await fill(
+        tester,
+        formatters: <TextInputFormatter>[
+          FilteringTextInputFormatter.digitsOnly,
+        ],
+      );
+
+      expect((json['effect'] as Map<String, dynamic>)['verified'], isFalse);
+      expect(json, isNot(contains('untilMatched')));
+      expect(elapsedMs, lessThan(2000));
+    });
   });
 
   group('registerFillExtension', () {

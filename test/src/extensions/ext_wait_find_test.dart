@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:flutter/widgets.dart';
@@ -199,6 +200,24 @@ void main() {
         'expression': 'hello tapir',
       });
       expect(_isSuccess(response), isTrue);
+    });
+  });
+
+  group('wait_for on a text that is mounted but off stage', () {
+    testWidgets('text matches it and textGone does not', (tester) async {
+      await tester.pumpWidget(_wrap(const Offstage(child: Text('hidden'))));
+
+      Future<Map<String, dynamic>> wait(Map<String, String> params) async =>
+          jsonDecode(
+            (await tapirWaitForHandler('ext.tapir.wait_for', params)).result!,
+          ) as Map<String, dynamic>;
+
+      expect((await wait(const {'text': 'hidden'}))['matched'], isTrue);
+      expect(
+        (await wait(const {'textGone': 'hidden', 'timeoutMs': '0'}))['matched'],
+        isFalse,
+      );
+      expect((await wait(const {'textGone': 'other'}))['matched'], isTrue);
     });
   });
 

@@ -92,19 +92,20 @@ class TapirQuery {
     this.matchIndex,
   });
 
-  /// Exact match against [SemanticsNode.label] (preferred for accessibility-
-  /// labelled widgets) or against a [Text.data] descendant when no semantic
-  /// label is set.
+  /// Exact match against the node's name, [SemanticsNode.label] or its tooltip
+  /// when it has no label (preferred for accessibility-named widgets), or
+  /// against a [Text.data] descendant when no node has that name.
   final String? text;
 
-  /// Substring match against [SemanticsNode.label] or [Text.data]: matches
-  /// the first node whose label / data CONTAINS the supplied substring
+  /// Substring match against the node's name or [Text.data]: matches
+  /// the first node whose name / data CONTAINS the supplied substring
   /// (case-sensitive). Use when the visible label is dynamic and `text`'s
   /// exact-match is too brittle, e.g. counters, timestamps, plurals.
   final String? containsText;
 
-  /// Exact match against [SemanticsNode.label]. Distinct from [text] so
-  /// agents can opt into label-only matching without [Text.data] fallback.
+  /// Exact match against the node's name (label, or tooltip without one).
+  /// Distinct from [text] so agents can opt into name-only matching without
+  /// [Text.data] fallback.
   final String? semanticsLabel;
 
   /// Stringified [Key] value (matches [ValueKey.value.toString()]).
@@ -152,8 +153,8 @@ class TapirQuery {
 /// How an `eN` ref finds its control again once the element it was minted
 /// from has left the tree.
 ///
-/// [query] carries the node's own label and its [TapirQuery.matchIndex] among
-/// every node sharing that label; [matchCount] is how many such nodes the
+/// [query] carries the node's own name and its [TapirQuery.matchIndex] among
+/// every node sharing that name; [matchCount] is how many such nodes the
 /// minting snapshot saw. The pair is only trusted while the live tree still
 /// has exactly [matchCount] namesakes: a different count means the index may
 /// now name a different control, and a ref that would land on the wrong
@@ -356,8 +357,8 @@ class RefRegistry {
   static TapirQuery? lookupQuery(String ref) => _queries[ref];
 
   /// Stores how [ref] re-finds its control after a rebuild, replacing any
-  /// earlier binding. A null [binding] clears it: a node that lost its label
-  /// keeps its token but must not keep relocating by the label it used to
+  /// earlier binding. A null [binding] clears it: a node that lost its name
+  /// keeps its token but must not keep relocating by the name it used to
   /// carry.
   static void bind(String ref, RefBinding? binding) {
     if (binding == null) {
@@ -367,7 +368,7 @@ class RefRegistry {
     _bindings[ref] = binding;
   }
 
-  /// The binding stored for [ref], or `null` when it has none (an unlabelled
+  /// The binding stored for [ref], or `null` when it has none (an unnamed
   /// node, a synthetic entry, or a token whose group was disposed).
   static RefBinding? lookupBinding(String ref) => _bindings[ref];
 

@@ -27,7 +27,7 @@ A verb that embeds a snapshot calls `snapshotForAction(params)` (`ext_snapshot.d
 
 ## Refs
 
-`RefRegistry.register` dedupes by `SemanticsNode.id`; a `q<N>` re-walks the live tree on every action. Resolve with `resolveRefForAction`. An unmounted `e<N>` is relocated only through its `RefBinding` (label, index, namesake count, route) and only when all of them still match; otherwise the `defunct` error stands. A stale `q<N>` throws `TapirStaleHandleException`.
+`RefRegistry.register` dedupes by `SemanticsNode.id`; a `q<N>` re-walks the live tree on every action. Resolve with `resolveRefForAction`, once per call: it also takes `text=<label>` and `key=<value>` selectors, which mint no token. A handler catches `TapirTargetException` and answers with `tapirTargetError(e)` (stale `q<N>`, no match, ambiguous match, malformed selector). An unmounted `e<N>` is relocated only through its `RefBinding` (label, index, namesake count, route) and only when all of them still match; otherwise the `defunct` error stands.
 
 ## Enrichers
 

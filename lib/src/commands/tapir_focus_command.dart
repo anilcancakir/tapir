@@ -4,15 +4,17 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:focus --ref=<eN>` — request keyboard focus on a widget.
+/// `dowel tapir:focus --ref=<eN>` (or `--find=<label>`, `--find-key=<key>`):
+/// request keyboard focus on a widget.
 class TapirFocusCommand extends DowelCommand {
   @override
   String get name => 'tapir:focus';
 
   @override
   String get description =>
-      'Request keyboard focus on the widget identified by --ref.';
+      'Request keyboard focus on a widget named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -20,11 +22,7 @@ class TapirFocusCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Widget ref token (e.g. e5).',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Widget ref token (e.g. e5).');
     parser.addFlag(
       'includeSnapshot',
       help: 'Embed the post-focus snapshot in the response.',
@@ -34,11 +32,8 @@ class TapirFocusCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error('Missing --ref=<eN>.');
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final includeSnapshot =
         (ctx.input.option('includeSnapshot') as bool?) ?? false;
     final response = await ctx.callExtension<Map<String, dynamic>>(

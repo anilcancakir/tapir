@@ -5,6 +5,7 @@ import 'package:dowel/dowel.dart';
 
 import '../cdp/cdp_client.dart';
 import 'frame_warning_output.dart';
+import 'ref_option.dart';
 
 /// `dowel tapir:screenshot --output=<path>` — capture a PNG/JPEG screenshot
 /// of the running app and write it to disk.
@@ -37,16 +38,10 @@ class TapirScreenshotCommand extends DowelCommand {
       ..addOption('format', defaultsTo: 'jpeg', allowed: ['jpeg', 'png'])
       ..addOption('quality', defaultsTo: '70', help: 'JPEG quality 1-100.')
       ..addOption(
-        'ref',
-        help:
-            'Capture only this widget (an e<N> or q<N> token from '
-            'tapir:snap / tapir:find). Omit for the whole viewport.',
-      )
-      ..addOption(
         'rect',
         help:
-            'Sub-rect "x,y,w,h" in logical pixels, relative to the ref\'s '
-            'top-left. Requires --ref.',
+            'Sub-rect "x,y,w,h" in logical pixels, relative to the widget\'s '
+            'top-left. Requires --ref, --find or --find-key.',
       )
       ..addFlag(
         'strict',
@@ -54,8 +49,14 @@ class TapirScreenshotCommand extends DowelCommand {
         defaultsTo: false,
         help:
             'Refuse to write the file when the app is not producing frames. '
-            'On a web session this only covers --ref captures.',
+            'On a web session this only covers widget captures.',
       );
+    addRefOptions(
+      parser,
+      refHelp:
+          'Capture only this widget (an e<N> or q<N> token from tapir:snap / '
+          'tapir:find). Omit every target for the whole viewport.',
+    );
   }
 
   @override
@@ -63,8 +64,7 @@ class TapirScreenshotCommand extends DowelCommand {
     final String? output = ctx.input.option('output') as String?;
     final int quality =
         int.tryParse(ctx.input.option('quality') as String? ?? '70') ?? 70;
-    final String? rawRef = ctx.input.option('ref') as String?;
-    final String? ref = (rawRef != null && rawRef.isNotEmpty) ? rawRef : null;
+    final (:ref, error: targetError) = readRefOption(ctx);
     final String? rawRect = ctx.input.option('rect') as String?;
     final String? rect = (rawRect != null && rawRect.isNotEmpty)
         ? rawRect
@@ -79,10 +79,15 @@ class TapirScreenshotCommand extends DowelCommand {
       return 1;
     }
 
+    if (targetError != null) {
+      ctx.output.error(targetError);
+      return 1;
+    }
+
     if (rect != null && ref == null) {
       ctx.output.error(
-        '--rect is relative to a widget, so it needs --ref. Omit both to '
-        'capture the whole viewport.',
+        '--rect is relative to a widget, so it needs --ref, --find or '
+        '--find-key. Omit them all to capture the whole viewport.',
       );
       return 1;
     }

@@ -2,11 +2,11 @@
 
 Capture a screenshot of the running Flutter app to a file.
 
-On web targets where dowel was started with `--cdp-port`, the command routes through Chrome DevTools Protocol `Page.captureScreenshot` for a full-viewport capture (bypassing the in-isolate `ext.tapir.screenshot` extension, which hangs under CanvasKit+DWDS, issue #13). On native targets the VM Service handler walks the render tree to find the `RepaintBoundary` that `TapirPlugin.install()` wrapped around the app root, calls `toImage`, and returns a base64-encoded PNG or JPEG. The CLI decodes the payload and writes the bytes to the path supplied by `--output`.
+On web targets where dowel was started with `--cdp-port`, the command routes through Chrome DevTools Protocol `Page.captureScreenshot` for a full-viewport capture (bypassing the in-isolate `ext.tapir.screenshot` extension, which hangs under CanvasKit+DWDS, issue #13). Everywhere else (`flutter-tester`, native targets, a web session without `--cdp-port`) the VM Service handler walks the render tree to find the nearest repaint boundary, calls `toImage`, and returns a base64-encoded PNG or JPEG. The CLI decodes the payload and writes the bytes to the path supplied by `--output`.
 
 JPEG is the default for size: a typical Flutter web screen renders in ~30 KB at quality 70. Switch to PNG when the agent needs lossless pixels for a diff comparison.
 
-> **Scope:** `tapir:screenshot` captures the whole viewport, or one widget with `--ref` (and `--rect`). The CDP fallback applies to the CLI command only; the `tapir_screenshot` MCP tool dispatches `ext.tapir.screenshot` in-isolate and can still time out on web, so prefer the CLI for web screenshots.
+> **Scope:** `tapir:screenshot` captures the whole viewport, or one widget with `--ref`, `--find` or `--find-key` (and `--rect`). The CDP fallback applies to the CLI command only; the `tapir_screenshot` MCP tool dispatches `ext.tapir.screenshot` in-isolate and can still time out on web, so prefer the CLI for web screenshots.
 
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)
@@ -23,7 +23,7 @@ JPEG is the default for size: a typical Flutter web screen renders in ~30 KB at 
 dart run tapir tapir:screenshot --output=<path>
                                           [--format=jpeg|png]
                                           [--quality=<1-100>]
-                                          [--ref=<eN|qN>]
+                                          [--find=<label> | --find-key=<key> | --ref=<eN|qN>]
                                           [--rect=<x,y,w,h>]
                                           [--strict]
 ```
@@ -41,10 +41,12 @@ dart run tapir tapir:screenshot --output=<path>
 | `--format` | none | enum | inferred from `--output`, else `jpeg` | no | One of `jpeg`, `png`. Constrained by `allowed: ['jpeg', 'png']` so any other value errors out at parse time. See [Format and quality](#format-and-quality) for the inference. |
 | `--quality` | none | int (string-parsed) | `70` | no | JPEG quality, range 1-100. Ignored for PNG. Falls back to `70` when the value fails `int.tryParse`. |
 | `--ref` | none | string | (none) | no | Capture only this widget. An `e<N>` token from `tapir:snap` or a `q<N>` handle from `tapir:find`. Omit for the whole viewport. |
-| `--rect` | none | string `x,y,w,h` | (none) | no | Sub-rect in logical pixels, relative to the ref's top-left. Requires `--ref`. |
-| `--strict` | none | flag | `false` | no | Refuse to write the file when the app is not producing frames. CLI only; the `tapir_screenshot` MCP tool has no such knob. On a web (CDP) session it only covers `--ref` captures, because a full-viewport browser capture carries no frame signal. |
+| `--find` | none | string | (none) | no | Capture only the widget with exactly this label; sent as `ref: "text=<label>"`. See [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter). |
+| `--find-key` | none | string | (none) | no | Capture only the widget with this `Key`; sent as `ref: "key=<value>"`. |
+| `--rect` | none | string `x,y,w,h` | (none) | no | Sub-rect in logical pixels, relative to the widget's top-left. Requires `--ref`, `--find` or `--find-key`. |
+| `--strict` | none | flag | `false` | no | Refuse to write the file when the app is not producing frames. CLI only; the `tapir_screenshot` MCP tool has no such knob. On a web (CDP) session it only covers widget captures, because a full-viewport browser capture carries no frame signal. |
 
-The `--output` guard fires before the VM Service call; an empty or missing path returns exit code `1` with `Missing --output=<path>.`. `--rect` without `--ref` returns `1` as well, rather than quietly capturing the whole frame: a sub-rect is meaningless without the widget it is relative to, and an image that looks right but answers a different question is the failure this flag exists to remove.
+The `--output` guard fires before the VM Service call; an empty or missing path returns exit code `1` with `Missing --output=<path>.`. More than one of `--ref`, `--find` and `--find-key` returns `1`. `--rect` without any of them returns `1` as well, rather than quietly capturing the whole frame: a sub-rect is meaningless without the widget it is relative to, and an image that looks right but answers a different question is the failure this flag exists to remove.
 
 ---
 
@@ -56,7 +58,7 @@ The `--output` guard fires before the VM Service call; an empty or missing path 
 | Exit code | Meaning |
 |:-----------|:---------|
 | `0` | Screenshot captured and written. The command prints `Wrote <N> bytes (<K> KB, <format>) to <path>` where `<N>` is the size of the decoded image (useful for spotting empty buffers without inspecting the file). |
-| `1` | `--output` was missing or empty, or `--rect` was given without `--ref` (CLI-side guards); OR the VM Service handler returned a response without a `base64` field; OR `--strict` was given and the result carried the [frame warning](../reference/frame-production.md) (the file is not created or overwritten, and stderr names the refused path). |
+| `1` | `--output` was missing or empty, more than one target was given, or `--rect` was given without a target (CLI-side guards); OR the VM Service handler returned a response without a `base64` field; OR `--strict` was given and the result carried the [frame warning](../reference/frame-production.md) (the file is not created or overwritten, and stderr names the refused path). |
 
 **Success line (CLI side):**
 
@@ -84,7 +86,7 @@ When `--format` is not given, the format follows the `--output` extension: `.png
 
 On a hidden or minimised desktop window tapir wakes the app before the in-isolate capture (the response carries `framesForced: true`), so the image is a fresh frame rather than the last cached one. The CDP path on web is unaffected by the lifecycle. When the app still produces no frames the command prints a stale-frame banner to stderr and writes the file anyway; add `--strict` to exit `1` without writing instead. See [Frame production](../reference/frame-production.md).
 
-The handler never resizes the screenshot; the captured image matches the running viewport's pixel dimensions (logical size times DPR). To capture at a controlled viewport, run `tapir:resize_viewport` or `tapir:device_profile` first.
+An in-app capture is always two image pixels per logical pixel, whatever the device pixel ratio: a 375 by 812 view gives a 750 by 1624 image. The CDP path is different: it returns the viewport's own pixels (logical size times DPR). To capture at a controlled viewport, run `tapir:resize_viewport` or `tapir:device_profile` first.
 
 ---
 
@@ -93,7 +95,7 @@ The handler never resizes the screenshot; the captured image matches the running
 
 | Condition | Path taken |
 |:---|:---|
-| No `cdpPort` in state (native target) | `ext.tapir.screenshot` (in-isolate) |
+| No `cdpPort` in state (`flutter-tester`, a native target, a web session without one) | `ext.tapir.screenshot` (in-isolate) |
 | `cdpPort` set (web target) | CDP `Page.captureScreenshot` |
 
 The CDP path sends `Page.enable` first (required by Chrome before `Page.captureScreenshot`), then `Page.captureScreenshot` with `fromSurface: true`. The resulting dimensions reflect the `Emulation.setDeviceMetricsOverride` still in force, which is only one whose DevTools session is still open (`tapir:resize_viewport --hold`); Chrome drops it when the session that sent it detaches.
@@ -136,7 +138,11 @@ dart run tapir tapir:screenshot --output=/tmp/hifi.jpeg --quality=92
 ### 4. Capture after a controlled resize
 
 ```bash
-# The override lives only as long as the session that sent it: hold it.
+# flutter-tester: the size stays until --reset.
+dart run tapir tapir:resize_viewport --width=1440 --height=900
+dart run tapir tapir:screenshot --output=/tmp/desktop.jpeg
+
+# Chrome with --cdp-port: the override lives only as long as the session that sent it, so hold it.
 dart run tapir tapir:resize_viewport --width=1440 --height=900 --hold &
 dart run tapir tapir:screenshot --output=/tmp/desktop.jpeg
 ```
@@ -165,4 +171,4 @@ dart run tapir tapir:screenshot --output=/tmp/card-header.png --ref=e42 --rect=0
 
 - [tapir:snap](tapir-snap.md): the structured-text counterpart; agents typically pair `tapir:snap` and `tapir:screenshot` to read both the Semantics tree and the pixels in a single round.
 - [tapir:hot_reload_and_snap](index.md#hot-reload-and-snap): captures snapshot + screenshot + recent exceptions in one round trip.
-- [tapir:resize_viewport](index.md#cdp) and [tapir:device_profile](index.md#cdp): control the viewport that `tapir:screenshot` captures from on web targets.
+- [tapir:resize_viewport](index.md#cdp) and [tapir:device_profile](index.md#cdp): control the viewport that `tapir:screenshot` captures from, on `flutter-tester` and on Chrome.

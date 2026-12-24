@@ -66,6 +66,18 @@ void main() {
       expect(output.content, contains('ref'));
     });
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Name', 'text': 'hello'}),
+        output: BufferedOutput(),
+      );
+
+      await TapirTypeCommand().handle(ctx);
+
+      expect(ctx.lastParams, containsPair('ref', 'text=Name'));
+      expect(ctx.lastParams, containsPair('text', 'hello'));
+    });
+
     test('handle returns 1 and prints error when text is missing', () async {
       final output = BufferedOutput();
       final ctx = _StubContext(

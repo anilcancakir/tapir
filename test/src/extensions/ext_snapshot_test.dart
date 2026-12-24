@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:tapir/src/extensions/ext_pointer.dart';
 import 'package:tapir/src/extensions/ext_snapshot.dart';
 import 'package:tapir/src/ref_registry.dart';
 
@@ -71,8 +73,266 @@ String _lineFor(String snapshot, String label) {
       .firstWhere((String line) => line.contains('"$label"'));
 }
 
+Future<String> _snapshotText() async =>
+    (await tapirSnapBuild())['snapshot'] as String;
+
+/// The ref-bearing lines of [snapshot], in order.
+List<String> _refLines(String snapshot) => snapshot
+    .split('\n')
+    .where((String line) => line.contains('[ref='))
+    .toList();
+
+String _refIn(String line) =>
+    RegExp(r'\[ref=(\w+)\]').firstMatch(line)!.group(1)!;
+
+Widget _iconButton({String tooltip = 'Add one Cake'}) =>
+    IconButton(tooltip: tooltip, onPressed: () {}, icon: const Icon(Icons.add));
+
+/// A switch and a checkbox whose taps flip their own state, under an icon
+/// button that only a tooltip names.
+Widget _controls() {
+  bool on = false;
+  bool checked = false;
+  return MaterialApp(
+    home: Scaffold(
+      body: StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) => Column(
+          children: <Widget>[
+            _iconButton(),
+            Switch(
+              value: on,
+              onChanged: (bool value) => setState(() => on = value),
+            ),
+            Checkbox(
+              value: checked,
+              onChanged: (bool? value) => setState(() => checked = value!),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('tooltip names and control state', () {
+    setUp(() {
+      RefRegistry.resetForTesting();
+      resetSnapshotBaselineForTesting();
+    });
+    tearDown(() {
+      RefRegistry.resetForTesting();
+      resetSnapshotBaselineForTesting();
+    });
+
+    testWidgets('an icon button is named by its tooltip', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(_controls());
+
+      final String snapshot = await _snapshotText();
+
+      expect(
+        _refLines(snapshot).first,
+        matches(r'^\s*- button "Add one Cake" \[ref=e\d+\]$'),
+      );
+    });
+
+    testWidgets('a switch and a checkbox show their state after the ref', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(_controls());
+
+      final List<String> lines = _refLines(await _snapshotText());
+
+      expect(lines[1], matches(r'- button "" \[ref=e\d+\] \[off\]$'));
+      expect(lines[2], matches(r'- checkbox "" \[ref=e\d+\] \[unchecked\]$'));
+    });
+
+    testWidgets('a tap on the switch flips [off] to [on]', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(_controls());
+      final String before = _refLines(await _snapshotText())[1];
+
+      final Future<dynamic> pending = tapirTapHandler(
+        'ext.tapir.tap',
+        <String, String>{
+          'ref': _refIn(before),
+          'checkStable': 'false',
+          'includeSnapshot': 'false',
+        },
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.pump();
+      await pending;
+      await tester.pumpAndSettle();
+
+      final String after = _refLines(await _snapshotText())[1];
+
+      expect(after, contains('[ref=${_refIn(before)}] [on]'));
+    });
+
+    testWidgets('a checkbox prints mixed and checked, a radio its own', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                Checkbox(tristate: true, value: null, onChanged: (_) {}),
+                const Checkbox(value: true, onChanged: null),
+                RadioGroup<int>(
+                  groupValue: 1,
+                  onChanged: (_) {},
+                  child: const Column(
+                    children: <Widget>[
+                      Radio<int>(value: 1),
+                      Radio<int>(value: 2),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final List<String> lines = _refLines(await _snapshotText());
+
+      expect(lines[0], endsWith('[mixed]'));
+      expect(lines[1], endsWith('[checked]'));
+      expect(lines[2], endsWith('[checked]'));
+      expect(lines[3], endsWith('[unchecked]'));
+    });
+
+    testWidgets('the state comes before the focus marker', (
+      WidgetTester tester,
+    ) async {
+      final FocusNode node = FocusNode();
+      addTearDown(node.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Checkbox(focusNode: node, value: false, onChanged: (_) {}),
+          ),
+        ),
+      );
+      node.requestFocus();
+      await tester.pump();
+
+      final String line = _refLines(await _snapshotText()).single;
+
+      expect(line, matches(r'\[ref=e\d+\] \[unchecked\] \[focused\]$'));
+    });
+
+    testWidgets('a node with a label keeps it and ignores its tooltip', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: IconButton(
+              tooltip: 'Add one Cake',
+              onPressed: () {},
+              icon: const Icon(Icons.add, semanticLabel: 'Plus'),
+            ),
+          ),
+        ),
+      );
+
+      final String snapshot = await _snapshotText();
+
+      expect(_refLines(snapshot).single, contains('- button "Plus" [ref='));
+      expect(snapshot, isNot(contains('Add one Cake')));
+    });
+
+    testWidgets('grep matches a tooltip name', (WidgetTester tester) async {
+      await tester.pumpWidget(_controls());
+
+      final String grepped =
+          (await tapirSnapBuild(grep: 'one Cake'))['snapshot'] as String;
+
+      expect(_refLines(grepped).single, contains('"Add one Cake"'));
+    });
+
+    testWidgets('a tooltip on inert content prints as text', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Tooltip(message: 'Synced', child: Icon(Icons.cloud_done)),
+          ),
+        ),
+      );
+
+      expect(await _snapshotText(), contains('- text "Synced"'));
+    });
+
+    testWidgets('namesake icon buttons bind by index and count', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[for (int i = 0; i < 3; i++) _iconButton()],
+            ),
+          ),
+        ),
+      );
+
+      final List<String> lines = _refLines(await _snapshotText());
+
+      for (int i = 0; i < 3; i++) {
+        final RefBinding binding = RefRegistry.lookupBinding(_refIn(lines[i]))!;
+        expect(binding.query.semanticsLabel, 'Add one Cake');
+        expect(binding.query.matchIndex, i);
+        expect(binding.matchCount, 3);
+      }
+    });
+
+    testWidgets('the ref of an icon button is found again after a rebuild', (
+      WidgetTester tester,
+    ) async {
+      int generation = 0;
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) {
+                rebuild = setState;
+                // The Padding's render object keeps the ref on an element
+                // below the key, so changing the key unmounts it.
+                return Padding(
+                  padding: EdgeInsets.zero,
+                  child: KeyedSubtree(
+                    key: ValueKey<int>(generation),
+                    child: _iconButton(),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final String ref = _refIn(_refLines(await _snapshotText()).single);
+      final Element before = RefRegistry.lookup(ref)!.element;
+
+      rebuild(() => generation = 1);
+      await tester.pumpAndSettle();
+      final RefEntry entry = resolveRefForAction(ref)!;
+
+      expect(before.mounted, isFalse);
+      expect(entry.element.mounted, isTrue);
+    });
+  });
 
   group('tapirSnapBuild', () {
     setUp(() {
@@ -459,6 +719,141 @@ void main() {
 
         expect(snapshot, equals('- button "Save" [ref=e1]\n- text "Saved"\n'));
       });
+    });
+
+    group('focus', () {
+      Future<void> setLifecycle(WidgetTester tester, AppLifecycleState state) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            'flutter/lifecycle',
+            const StringCodec().encodeMessage(state.toString()),
+            (_) {},
+          );
+
+      Future<String> snap({String? within, String? grep}) async =>
+          (await tapirSnapBuild(within: within, grep: grep))['snapshot']
+              as String;
+
+      Widget form({bool autofocus = true}) => MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              TextField(
+                autofocus: autofocus,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              const TextField(decoration: InputDecoration(labelText: 'Name')),
+            ],
+          ),
+        ),
+      );
+
+      testWidgets('marks the focused ref line and no other', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(form());
+        await tester.pump();
+
+        final String snapshot = await snap();
+
+        expect(
+          _lineFor(snapshot, 'Email'),
+          matches(r'\[ref=e\d+\] \[focused\]$'),
+        );
+        expect(_lineFor(snapshot, 'Name'), matches(r'\[ref=e\d+\]$'));
+        expect(snapshot, isNot(contains('parked')));
+      });
+
+      testWidgets('marks the surviving textbox when the focused one inside it '
+          'is collapsed', (WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                textField: true,
+                label: 'Outer',
+                child: const TextField(autofocus: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final String snapshot = await snap();
+
+        expect('[ref='.allMatches(snapshot), hasLength(1));
+        expect(_lineFor(snapshot, 'Outer'), contains('[focused]'));
+      });
+
+      testWidgets(
+        'parked focus gets one top line naming the node, and no ref is marked',
+        (WidgetTester tester) async {
+          addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+          await tester.pumpWidget(form());
+          await tester.pump();
+          await setLifecycle(tester, AppLifecycleState.inactive);
+          await tester.pump();
+
+          final String snapshot = await snap();
+
+          expect(
+            snapshot.split('\n').first,
+            '# parked focus: "Email" (a key press gives it back)',
+          );
+          expect('parked focus'.allMatches(snapshot), hasLength(1));
+          expect(snapshot, isNot(contains('[focused]')));
+
+          final String ref = RegExp(r'"Name" \[ref=(\w+)\]')
+              .firstMatch(snapshot)!
+              .group(1)!;
+          expect(await snap(within: ref), isNot(contains('parked')));
+          expect(await snap(grep: 'no such label'), isEmpty);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
+
+      testWidgets('parked focus names an icon button by its tooltip', (
+        WidgetTester tester,
+      ) async {
+        addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: IconButton(
+                autofocus: true,
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh),
+                onPressed: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await setLifecycle(tester, AppLifecycleState.inactive);
+        await tester.pump();
+
+        expect(
+          (await snap()).split('\n').first,
+          '# parked focus: "Refresh" (a key press gives it back)',
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets(
+        'an inactive window with nothing focused leaves the text as it was',
+        (WidgetTester tester) async {
+          addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+          await tester.pumpWidget(form(autofocus: false));
+          await tester.pump();
+          final String active = await snap();
+          await setLifecycle(tester, AppLifecycleState.inactive);
+          await tester.pump();
+
+          expect(await snap(), active);
+          expect(active, isNot(contains('focus')));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
     });
 
     group('ref bindings', () {

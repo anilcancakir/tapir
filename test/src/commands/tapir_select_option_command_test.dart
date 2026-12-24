@@ -55,6 +55,15 @@ void main() {
       },
     );
 
+    test('--find reaches the extension as a text= selector', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Country', 'value': 'Japonya'}),
+        output: BufferedOutput(),
+      );
+      await TapirSelectOptionCommand().handle(ctx);
+      expect(ctx.lastParams, containsPair('ref', 'text=Country'));
+    });
+
     test('handle returns 1 when --ref is missing', () async {
       final ctx = _StubContext(
         input: MapInput(const {'value': 'Japonya'}),

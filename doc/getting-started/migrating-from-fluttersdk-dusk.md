@@ -59,9 +59,11 @@ Run them in this order. `tapir:install` can run at any point and prints what is 
 7. **Check the result.**
 
    ```bash
-   dart run tapir start --device=chrome
+   dart run tapir start --device=flutter-tester
    dart run tapir tapir:doctor
    ```
+
+   `flutter-tester` opens no window and no browser. When `main()` awaits a native plugin it cannot start there, so use `--device=chrome --cdp-port=9222 --headless` instead.
 
    The `fluttersdk_dusk leftovers` row of the doctor reads `none found` when the project is clean.
 

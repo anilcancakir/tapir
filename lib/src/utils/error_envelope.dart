@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
 import '../ref_registry.dart';
+import 'semantics_name.dart';
+import 'tapir_exceptions.dart';
 
 /// Structured error envelope appended to every Tapir action-handler error
 /// response.
@@ -144,6 +146,23 @@ class TapirErrorEnvelope {
     suggestions: const <String>[],
   );
 
+  /// Envelope for a `ref` that did not resolve to one widget. A `text=` miss
+  /// carries the live names closest to the one asked for as [suggestions].
+  factory TapirErrorEnvelope.fromTarget(TapirTargetException e) => switch (e) {
+    TapirStaleHandleException() => TapirErrorEnvelope.stale(e.ref),
+    TapirInvalidSelectorException() => TapirErrorEnvelope.invalidParam('ref'),
+    TapirAmbiguousTargetException() => TapirErrorEnvelope.refused(
+      widgetPath: e.ref,
+    ),
+    TapirNoMatchException(:final String? label) => TapirErrorEnvelope(
+      type: 'not_found',
+      widgetPath: e.ref,
+      suggestions: label == null
+          ? const <String>[]
+          : fuzzyMatch(label, collectSnapshotCandidates()),
+    ),
+  };
+
   /// Envelope for a missing required parameter. [paramName] is included
   /// purely for documentation; the [type] field is what agents branch on.
   factory TapirErrorEnvelope.missingParam(String paramName) =>
@@ -212,6 +231,10 @@ developer.ServiceExtensionResponse tapirError(
   envelope.code,
   wrapErrorDetail(message, envelope),
 );
+
+/// The error response for a `ref` that `resolveRefForAction` refused.
+developer.ServiceExtensionResponse tapirTargetError(TapirTargetException e) =>
+    tapirError(e.message, TapirErrorEnvelope.fromTarget(e));
 
 /// Wraps a legacy free-form [message] together with a structured [envelope]
 /// inside a single JSON string suitable for use as the `errorDetail` payload
@@ -413,7 +436,8 @@ List<String> fuzzyMatch(
 /// 1. Every active `eN` token currently registered in [RefRegistry] — so a
 ///    typo like `e10` lists `e1, e11, e12` as suggestions.
 /// 2. Every `qN` token currently registered in [RefRegistry].
-/// 3. Every semantic label reachable from the active pipeline owners.
+/// 3. Every semantic name (label, or tooltip without one) reachable from the
+///    active pipeline owners.
 ///
 /// Returns up to [limit] strings to keep the Levenshtein computation bounded
 /// (default 50; the snapshot rarely contains more interactive labels). Order
@@ -430,14 +454,15 @@ List<String> collectSnapshotCandidates({int limit = 50}) {
     out.add(token);
   }
 
-  // 2. Walk the live Semantics tree for labels. We walk through every
+  // 2. Walk the live Semantics tree for names. We walk through every
   //    pipeline owner because the Flutter test harness mounts the widget
   //    tree under a CHILD pipeline owner (mirrors ext_find.dart's walk).
   try {
     void visit(SemanticsNode node) {
       if (out.length >= limit) return;
-      if (node.label.isNotEmpty) {
-        out.add(node.label);
+      final String name = ownSemanticsName(node);
+      if (name.isNotEmpty) {
+        out.add(name);
       }
       node.visitChildren((SemanticsNode child) {
         visit(child);

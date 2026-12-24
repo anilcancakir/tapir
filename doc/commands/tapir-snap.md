@@ -2,7 +2,7 @@
 
 Capture the Semantics tree of the running Flutter app as YAML, tagging every interactive node with a `[ref=eN]` token.
 
-`tapir:snap` is the foundational read command: every action command (`tapir:tap`, `tapir:type`, `tapir:drag`, etc.) consumes one of its `eN` refs to locate the target widget.
+`tapir:snap` is the foundational read command: every action command (`tapir:tap`, `tapir:type`, `tapir:drag`, etc.) takes one of its `eN` refs. A control whose label or key you already know needs no snapshot: name it with `--find` or `--find-key`.
 
 The `eN` namespace belongs to snapshots: a snapshot reuses the token of a Semantics node it has seen before and mints new tokens for the rest, and a token outlives its widget (an `eN` whose element left the tree is relocated by label when the count still matches, otherwise it fails as `defunct`). For long-lived handles that survive rebuilds, use `tapir:find` (which mints `qN` tokens) or `tapir:observe`.
 
@@ -45,7 +45,7 @@ dart run tapir tapir:snap [--depth=<n>]
 | `--includeEnrichers` | flag | `false` | Emit Magic and Wind enricher fragments under each ref entry. Default off matches the Playwright-style minimal snapshot; turn on when the agent needs the className tokens, route name, or form field metadata. |
 | `--within` | string (`e<N>`) | unset (whole tree) | Scope the walk to one subtree. Takes an `e<N>` ref from a prior snapshot; `q<N>` query handles are not addressable here, since they re-resolve per action and have no fixed subtree. An unknown or node-less ref is an error rather than a silent widening. |
 | `--interactiveOnly` | flag | `false` | Emit only nodes that carry a ref (buttons, text fields, links, headers, anything with a tap action) and drop the plain `- text` lines. |
-| `--grep` | string (regex) | unset | Emit only nodes whose label or value matches, plus the ancestors that lead to them. Ancestors survive because they carry the refs you act on: a matching `- text` line has none of its own. A pattern that is not a valid regex (a label such as `Container Sample (MP4, H.264` is an unterminated group) is matched as a literal substring instead, and the envelope carries `"grepLiteral": true`. |
+| `--grep` | string (regex) | unset | Emit only nodes whose label (or tooltip, without one) or value matches, plus the ancestors that lead to them. Ancestors survive because they carry the refs you act on: a matching `- text` line has none of its own. A pattern that is not a valid regex (a label such as `Container Sample (MP4, H.264` is an unterminated group) is matched as a literal substring instead, and the envelope carries `"grepLiteral": true`. |
 | `--json` | flag | `false` | Print the whole envelope as JSON instead of the tree alone, so `grepLiteral`, `warnings`, `framesForced` and `renderErrors` are readable. Text mode is unchanged. |
 
 Every flag is serialised as a string into the VM Service params map; the command does no key translation. `tapir:snap` has no `--snapshot` option: it is the snapshot. The `--snapshot=full|diff|none` option belongs to the action verbs ([tapir:tap](tapir-tap.md), `tapir:fill`, `tapir:type`, `tapir:navigate`, `tapir:scroll`).
@@ -90,7 +90,17 @@ The VM Service handler returns a JSON envelope `{ "snapshot": "<yaml>", "groupId
 
 Each line is `- <role> "<label>"`, with `: "<value>"` after the label when the node has a value and the `[ref=eN]` token on interactive nodes; plain text nodes print as `- text "..."` and carry no ref. A label or value prints escaped (`\n`, `\r`, `\"` and `\\`), so a node is always one line, while `tapir:find`, `tapir:wait_for` and `--grep` match the raw text: undo the escapes of a label copied from here before passing it to one. Children are indented two spaces under their parent. The `typeable: true` sub-line marks the single surviving `textbox` node after the nested-field collapse described above; it is the node `tapir:type` resolves.
 
-A ref line may end with ` [offscreen]` and/or ` [occluded]` after `[ref=eN]`:
+A node with no label of its own is named by its tooltip, in the tree, in `--grep` and on the parked-focus line; a non-interactive node with only a tooltip prints as `- text "<tooltip>"`. A node with a label keeps the label, and its tooltip matches nothing. Wherever this page says label, read label, or tooltip without one.
+
+A control with an on or off state shows it right after `[ref=eN]`:
+
+```yaml
+- checkbox "Remember me" [ref=e3] [checked]
+```
+
+A checkbox or radio prints `[checked]`, `[unchecked]` or `[mixed]` (a radio prints the role `checkbox`), and a switch `[on]` or `[off]`. A line reads `[ref=eN] [state] [focused] [offscreen] [occluded]`, each marker only when it applies. `--snapshot=diff` lists a flipped state as a changed line.
+
+A ref line may end with ` [offscreen]` and/or ` [occluded]`:
 
 ```yaml
 - button "Archive" [ref=e9] [offscreen]
@@ -98,6 +108,15 @@ A ref line may end with ` [offscreen]` and/or ` [occluded]` after `[ref=eN]`:
 ```
 
 `[offscreen]` means the widget lies outside the viewport (scroll it into view with `tapir:scroll --intoView`). `[occluded]` means a hit test at its centre reaches a widget painted above it, such as a dialog or an overlay (dismiss that first). A healthy screen prints neither, so the output is unchanged. An offscreen node is never probed for occlusion, and a node with no area carries neither marker.
+
+The ref that holds primary focus is marked ` [focused]`, before those two, and `--snapshot=diff` lists a focus move as a change on both refs. While the app is inactive (its window is behind another) Flutter on desktop and web parks focus, so no ref is marked and the first line names the node that [`tapir:press_key`](index.md#inputs) would give it back to:
+
+```yaml
+# parked focus: "Email" (a key press gives it back)
+- textbox "Email" [ref=e1]
+```
+
+The line is a YAML comment. It is absent when no widget had focus, and from a `--within` or `--grep` read.
 
 A merged node (a `MergeSemantics` boundary) whose centre is not on its own control gets one more indented sub-line, `tapOwner: {"x":656.0,"y":536.0,"w":120.0,"h":40.0}`: the control's rect in logical pixels. A tap on that ref goes to that control (see [`tapir:tap`](tapir-tap.md)) unless the object says `"retargets":false` (several candidates, or the control is covered or off screen), and `"centreHandled":true` means the centre has a tap handler of its own that `--no-retarget` would tap. The line is absent on every other node (#60).
 

@@ -2,9 +2,10 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'ref_option.dart';
 
-/// `dowel tapir:select_option --ref=<eN> --value=<string>` — pick an
-/// option from a DropdownButton / PopupMenuButton. Mirrors the
+/// `dowel tapir:select_option --ref=<eN> --value=<string>` (or `--find=<label>`,
+/// `--find-key=<key>`): pick an option from a DropdownButton. Mirrors the
 /// `tapir_select_option` MCP tool surface.
 class TapirSelectOptionCommand extends DowelCommand {
   @override
@@ -12,7 +13,7 @@ class TapirSelectOptionCommand extends DowelCommand {
 
   @override
   String get description =>
-      'Select an option in a DropdownButton or PopupMenuButton by ref token.';
+      'Select an option in a DropdownButton named by label, key or ref token.';
 
   @override
   CommandBoot get boot => CommandBoot.connected;
@@ -20,11 +21,7 @@ class TapirSelectOptionCommand extends DowelCommand {
   @override
   void configure(ArgParser parser) {
     addJsonFlag(parser);
-    parser.addOption(
-      'ref',
-      help: 'Snapshot ref token of the parent dropdown / popup widget.',
-      mandatory: true,
-    );
+    addRefOptions(parser, refHelp: 'Snapshot ref token of the DropdownButton.');
     parser.addOption(
       'value',
       help: 'Option value to select (must match the item\'s value).',
@@ -34,11 +31,8 @@ class TapirSelectOptionCommand extends DowelCommand {
 
   @override
   Future<int> handle(DowelContext ctx) async {
-    final ref = ctx.input.option('ref') as String?;
-    if (ref == null || ref.isEmpty) {
-      ctx.output.error('Missing --ref=<eN>.');
-      return 1;
-    }
+    final ref = requireRefOption(ctx);
+    if (ref == null) return 1;
     final value = ctx.input.option('value') as String?;
     if (value == null) {
       ctx.output.error('Missing --value=<string>.');

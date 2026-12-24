@@ -5,13 +5,15 @@ import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/effect_report.dart';
 import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/perf_interaction.dart';
-import 'ext_find.dart' show resolveQuery;
+import 'ext_find.dart' show isSelector;
+import 'ext_pointer.dart' show resolveRefForAction;
 import 'ext_snapshot.dart' show snapshotForAction;
 
 /// Registers the `ext.tapir.scroll` and `ext.tapir.select_option` VM Service
@@ -83,10 +85,13 @@ double? _scrollNumber(Map<String, String> params, String key) {
 /// Handler for the `ext.tapir.scroll` VM Service extension.
 ///
 /// Params:
-/// - `ref` (optional): RefRegistry key (`eN`) identifying the target element.
-///   When supplied and `intoView=true`, the element is scrolled into view via
-///   [Scrollable.ensureVisible]. When supplied without `intoView`, the nearest
-///   parent scrollable of that element is scrolled by `dy`/`dx`.
+/// - `ref` (optional): an `e<N>` / `q<N>` token or a `text=` / `key=`
+///   selector for the target element. When supplied and `intoView=true`, the
+///   element is scrolled into view via [Scrollable.ensureVisible]. When
+///   supplied without `intoView`, the nearest parent scrollable of that
+///   element is scrolled by `dy`/`dx`. One that names no live element is an
+///   error, never a scroll of some other list. Without it the first
+///   scrollable in the tree is scrolled.
 /// - `dy` (optional): vertical delta in logical pixels (positive = down).
 /// - `dx` (optional): horizontal delta in logical pixels (positive = right).
 /// - `direction` (optional, `up` | `down` | `left` | `right`, default `down`)
@@ -112,17 +117,17 @@ Future<developer.ServiceExtensionResponse> tapirScrollHandler(
 ) async {
   try {
     // 1. Parse parameters.
-    final String? ref = params['ref'];
+    final String? ref = _scrollText(params, 'ref');
     final (double dx, double dy) = _scrollDelta(params);
     final bool intoView =
         params['intoView'] == 'true' || params['intoView'] == '1';
 
-    // 2. Resolve the target element. When a ref is provided, delegate to
-    //    RefRegistry (landed in Step 6). When no ref is provided, search the
-    //    widget tree for the first ScrollableState.
+    // 2. Resolve the target element. Only a call with no ref searches the
+    //    tree for the first ScrollableState.
     BuildContext? targetContext;
     if (ref != null) {
-      targetContext = _resolveRefContext(ref);
+      targetContext = _mountedElementFor(ref);
+      if (targetContext == null) return _unknownRef('scroll', ref);
     }
 
     // 3. Perform the scroll operation. The starting offset is read first so
@@ -242,6 +247,13 @@ Future<developer.ServiceExtensionResponse> tapirScrollHandler(
       '[tapir] ext.tapir.scroll: ${e.message}',
       TapirErrorEnvelope.invalidParam('delta'),
     );
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
+  } on TapirActionabilityException catch (e) {
+    return tapirError(
+      e.message,
+      TapirErrorEnvelope.fromActionabilityReason(e.ref, e.reason),
+    );
   } catch (e, stackTrace) {
     developer.log(
       '[tapir] ext.tapir.scroll error: $e\n$stackTrace',
@@ -290,29 +302,32 @@ Future<void> tapirScrollByDelta(
   scrollable.position.jumpTo(targetPixels);
 }
 
-/// Resolves a `ref` string to a [BuildContext] via [RefRegistry].
+/// The live element [ref] names through [resolveRefForAction], or null for an
+/// `e<N>` / `q<N>` token nobody minted.
 ///
-/// Handles both `e<N>` (snapshot-frame) and `q<N>` (re-resolvable query) refs.
-/// For q-refs, re-executes the stored TapirQuery against the live tree.
-/// Returns `null` when the ref is unknown / unmounted; callers fall back
-/// to the root-scrollable walk in that case.
-BuildContext? _resolveRefContext(String ref) {
-  final RefEntry? entry = ref.startsWith('q')
-      ? _resolveQueryToEntry(ref)
-      : RefRegistry.lookup(ref);
+/// These verbs skip the actionability gate, so the check it would open with is
+/// made here: an `e<N>` whose element left the tree and could not be relocated
+/// throws the gate's `defunct` [TapirActionabilityException].
+Element? _mountedElementFor(String ref) {
+  final RefEntry? entry = resolveRefForAction(ref);
   if (entry == null) return null;
-  final Element element = entry.element;
-  return element.mounted ? element : null;
+  if (!entry.element.mounted) {
+    throw TapirActionabilityException(
+      ref: ref,
+      reason: 'defunct (element no longer mounted)',
+    );
+  }
+  return entry.element;
 }
 
-/// Re-runs the stored predicates for a q-handle against the live tree and
-/// returns the materialised RefEntry, or null when the predicates no
-/// longer match.
-RefEntry? _resolveQueryToEntry(String qRef) {
-  final TapirQuery? query = RefRegistry.lookupQuery(qRef);
-  if (query == null) return null;
-  return resolveQuery(query);
-}
+developer.ServiceExtensionResponse _unknownRef(String verb, String ref) =>
+    tapirError(
+      'ext.tapir.$verb: ref "$ref" not found in registry',
+      TapirErrorEnvelope.notFound(
+        ref: ref,
+        candidates: collectSnapshotCandidates(),
+      ),
+    );
 
 /// Walks descendants of [element] depth-first and returns the first
 /// [ScrollableState] whose position has attached pixels. Used as a fallback
@@ -381,7 +396,9 @@ ScrollableState? _findRootScrollable() {
 /// without going through a hit-test or canvas coordinate.
 ///
 /// Params:
-/// - `ref`: RefRegistry key (`eN`) identifying the select element.
+/// - `ref`: an `e<N>` / `q<N>` token or a `text=` / `key=` selector for the
+///   select element. One that names no live element is an error; only a call
+///   without it takes the first dropdown in the tree.
 /// - `value`: the string value to select.
 ///
 /// Returns `{ selected: true, value: '<value>' }` on success.
@@ -394,7 +411,7 @@ Future<developer.ServiceExtensionResponse> tapirSelectOptionHandler(
 ) async {
   try {
     // 1. Parse parameters.
-    final String? ref = params['ref'];
+    final String? ref = _scrollText(params, 'ref');
     final String? value = params['value'];
 
     if (value == null) {
@@ -404,16 +421,20 @@ Future<developer.ServiceExtensionResponse> tapirSelectOptionHandler(
       );
     }
 
-    // 2. Resolve target context — prefer ref lookup when RefRegistry lands;
-    //    fall back to a tree search for any DropdownButton.
-    BuildContext? targetContext = ref != null ? _resolveRefContext(ref) : null;
+    // 2. Resolve the target element. Only a call with no ref searches the
+    //    tree for any DropdownButton.
+    Element? target;
+    if (ref != null) {
+      target = _mountedElementFor(ref);
+      if (target == null) return _unknownRef('select_option', ref);
+    }
 
     // 3. Walk the element subtree to find and invoke the select widget.
     final bool invoked = await runPerfInteraction(
       'select_option',
       ref,
-      () async => targetContext != null
-          ? tapirSelectOptionInElement(targetContext, value: value)
+      () async => target != null
+          ? tapirSelectOptionInElement(target, value: value)
           : _selectOptionInTree(value),
     );
 
@@ -432,20 +453,20 @@ Future<developer.ServiceExtensionResponse> tapirSelectOptionHandler(
     //    a dropdown whose parent refuses the change reported a clean success
     //    and moved nothing.
     await awaitFrameOrTimeout();
-    // Re-resolve rather than reuse: the context from step 2 predates the
-    // frame await, and the widget it named may have rebuilt or gone. Reading
-    // the CURRENT tree is both what the effect block is supposed to report
-    // and the only way to do it without carrying a BuildContext across the
-    // gap.
-    final String? settled = _readSelectedValue(
-      ref == null ? null : _resolveRefContext(ref),
-    );
+    final String? settled = _readSettledValue(target, ref);
 
     return tapirResult(<String, dynamic>{
       'selected': true,
       'value': value,
       'effect': selectedEffect(expected: value, actual: settled),
     });
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
+  } on TapirActionabilityException catch (e) {
+    return tapirError(
+      e.message,
+      TapirErrorEnvelope.fromActionabilityReason(e.ref, e.reason),
+    );
   } catch (e, stackTrace) {
     developer.log(
       '[tapir] ext.tapir.select_option error: $e\n$stackTrace',
@@ -470,11 +491,9 @@ bool tapirSelectOptionInElement(BuildContext context, {required String value}) {
     if (invoked) return;
     final Widget widget = element.widget;
 
-    // DropdownButton<T> is the primary target. We cannot directly cast to
-    // DropdownButton<dynamic> due to Dart's covariant generics, so we use
-    // the runtime type name check followed by a dynamic dispatch.
-    if (widget.runtimeType.toString().startsWith('DropdownButton')) {
-      // Retrieve onChanged via dynamic — the generated getter is public.
+    if (_isDropdownButton(widget)) {
+      // Dynamic dispatch: a DropdownButton<T> cannot be cast to
+      // DropdownButton<dynamic> under covariant generics.
       final dynamic onChanged = (widget as dynamic).onChanged;
       if (onChanged != null) {
         onChanged(value);
@@ -497,20 +516,44 @@ bool tapirSelectOptionInElement(BuildContext context, {required String value}) {
   return invoked;
 }
 
-/// Reads the value the first [DropdownButton] currently holds, scoped to
-/// [context] when one was resolved and searched tree-wide otherwise.
+/// Whether [widget] is a [DropdownButton] of any type argument.
 ///
-/// Returns null when no dropdown is reachable, which the caller reports as an
-/// unverified effect rather than as a failure: the select may have driven a
+/// Not its form field, whose own `onChanged` skips the form state: the
+/// [DropdownButton] inside it updates both.
+bool _isDropdownButton(Widget widget) =>
+    widget.runtimeType.toString().startsWith('DropdownButton<');
+
+/// Reads back the dropdown a select drove: the one at [target], the element
+/// [ref] resolved to before it, or the first in the tree when both are null.
+///
+/// The element is reused because the selection usually changes the label the
+/// ref matched. When a rebuild replaced it, a token is looked up once more,
+/// but not a selector, which could by now name another dropdown. Null, which
+/// the caller reports as an unverified effect, when it cannot be found again.
+String? _readSettledValue(Element? target, String? ref) {
+  if (target == null || ref == null) return _readSelectedValue(null);
+  if (target.mounted) return _readSelectedValue(target);
+  if (isSelector(ref)) return null;
+
+  try {
+    final Element? again = resolveRefForAction(ref)?.element;
+    return again != null && again.mounted ? _readSelectedValue(again) : null;
+  } on TapirStaleHandleException {
+    return null;
+  }
+}
+
+/// Reads the value the first [DropdownButton] currently holds, at or below
+/// [scope] when given and searched tree-wide otherwise.
+///
+/// Returns null when no dropdown is reachable: the select may have driven a
 /// control this walk does not recognise.
-String? _readSelectedValue(BuildContext? context) {
+String? _readSelectedValue(Element? scope) {
   String? found;
 
   void visitor(Element element) {
     if (found != null) return;
-    if (element.widget.runtimeType.toString().startsWith('DropdownButton')) {
-      // Same dynamic dispatch the invoke path uses: DropdownButton<T> cannot
-      // be cast to DropdownButton<dynamic> under covariant generics.
+    if (_isDropdownButton(element.widget)) {
       final dynamic current = (element.widget as dynamic).value;
       if (current != null) {
         found = current.toString();
@@ -520,11 +563,11 @@ String? _readSelectedValue(BuildContext? context) {
     element.visitChildElements(visitor);
   }
 
-  if (context != null) {
-    visitor(context as Element);
-    if (found != null) return found;
+  if (scope != null) {
+    visitor(scope);
+  } else {
+    WidgetsBinding.instance.rootElement?.visitChildElements(visitor);
   }
-  WidgetsBinding.instance.rootElement?.visitChildElements(visitor);
   return found;
 }
 
@@ -540,7 +583,7 @@ bool _selectOptionInTree(String value) {
     if (invoked) return;
     final Widget widget = element.widget;
 
-    if (widget.runtimeType.toString().startsWith('DropdownButton')) {
+    if (_isDropdownButton(widget)) {
       final dynamic onChanged = (widget as dynamic).onChanged;
       if (onChanged != null) {
         onChanged(value);

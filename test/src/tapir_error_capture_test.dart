@@ -1,8 +1,11 @@
+import 'dart:ui' show ErrorCallback, PlatformDispatcher;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:tapir/src/tapir_error_capture.dart';
+import 'package:tapir/src/utils/tester_view_io.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -89,6 +92,92 @@ void main() {
         installErrorCapture();
         uninstallErrorCapture();
         expect(FlutterError.onError, equals(secondPrior));
+      });
+    });
+
+    group('uncaught async errors', () {
+      late ErrorCallback? original;
+      late FlutterExceptionHandler? originalPresent;
+      late List<String> printed;
+
+      setUp(() {
+        original = PlatformDispatcher.instance.onError;
+        originalPresent = FlutterError.onError;
+        printed = <String>[];
+        FlutterError.presentError = (FlutterErrorDetails details) =>
+            printed.add(details.exceptionAsString());
+      });
+      tearDown(() {
+        resetCapturedExceptionsForTesting();
+        debugIsFlutterTesterOverride = null;
+        PlatformDispatcher.instance.onError = original;
+        FlutterError.onError = originalPresent;
+        FlutterError.presentError = FlutterError.dumpErrorToConsole;
+      });
+
+      test('on flutter-tester are recorded, printed and survived', () {
+        debugIsFlutterTesterOverride = true;
+        PlatformDispatcher.instance.onError = null;
+        installErrorCapture();
+
+        final bool handled = PlatformDispatcher.instance.onError!(
+          StateError('lost'),
+          StackTrace.fromString('frame#0'),
+        );
+
+        expect(handled, isTrue, reason: 'false ends the process');
+        final Map<String, dynamic> entry = recentCapturedExceptions().single;
+        expect(entry['message'], contains('lost'));
+        expect(entry['type'], 'StateError');
+        expect(printed.single, contains('lost'));
+      });
+
+      test("keep going to the app's own handler", () {
+        debugIsFlutterTesterOverride = true;
+        final List<Object> seen = <Object>[];
+        PlatformDispatcher.instance.onError = (Object error, StackTrace _) {
+          seen.add(error);
+          return true;
+        };
+        installErrorCapture();
+
+        PlatformDispatcher.instance.onError!('lost', StackTrace.empty);
+
+        expect(seen, <Object>['lost']);
+        expect(recentCapturedExceptions(), hasLength(1));
+        expect(printed, isEmpty, reason: 'the app said it dealt with it');
+      });
+
+      test('survive an app handler that declines them', () {
+        debugIsFlutterTesterOverride = true;
+        PlatformDispatcher.instance.onError = (_, _) => false;
+        installErrorCapture();
+
+        expect(
+          PlatformDispatcher.instance.onError!('lost', StackTrace.empty),
+          isTrue,
+        );
+        expect(printed, hasLength(1));
+      });
+
+      test('leave a handler the app set later in place on uninstall', () {
+        debugIsFlutterTesterOverride = true;
+        installErrorCapture();
+        bool appHandler(Object error, StackTrace stack) => true;
+        PlatformDispatcher.instance.onError = appHandler;
+
+        uninstallErrorCapture();
+
+        expect(PlatformDispatcher.instance.onError, appHandler);
+      });
+
+      test('are left alone on every other target', () {
+        bool appHandler(Object error, StackTrace stack) => false;
+        PlatformDispatcher.instance.onError = appHandler;
+
+        installErrorCapture();
+
+        expect(PlatformDispatcher.instance.onError, appHandler);
       });
     });
 

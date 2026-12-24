@@ -31,7 +31,7 @@
 | Install | `flutter pub add tapir`, then `dart run tapir tapir:install` |
 | Import | `package:tapir/tapir.dart` (`TapirPlugin.install()`, behind `if (!kReleaseMode)`) |
 | Entry points | `dart run tapir <command>`, `./bin/dowel <command>`, `TapirPlugin.install()`, `TapirPlugin.enrichers`, `TapirDowelProvider` (`package:tapir/cli.dart`), `dart run tapir mcp:serve` |
-| Platforms | Any Flutter target that exposes a VM Service in a debug or profile build: Android, iOS, web, macOS, Windows, Linux; viewport and device emulation need Chrome with a CDP port; `tapir_hot_reload_and_snap` writes to the `flutter run` stdin FIFO, so it needs a POSIX host; on a Windows host `mcp:install` writes a `dart run` entry, never `./bin/dowel` |
+| Platforms | Any Flutter target that exposes a VM Service in a debug or profile build: Android, iOS, web, macOS, Windows, Linux, and the windowless `flutter-tester` (debug); viewport and device emulation work on `flutter-tester` and on Chrome with a CDP port; `tapir_hot_reload_and_snap` writes to the `flutter run` stdin FIFO, so it needs a POSIX host; on a Windows host `mcp:install` writes a `dart run` entry, never `./bin/dowel` |
 | Requires | Dart 3.13, Flutter 3.47; a plugin of [`dowel`](https://pub.dev/packages/dowel) (`^1.0.5`) |
 | Dependencies | `dowel`, `image`, `meta`, `wind_kit_diagnostics_contracts`, `yaml`, the Flutter SDK |
 | License | MIT |
@@ -41,7 +41,7 @@
 ```bash
 flutter pub add tapir
 dart run tapir tapir:install
-dart run tapir start --device=macos   # dowel records the session every tapir:* command dials
+dart run tapir start --device=flutter-tester   # no window, no browser; Chrome instead: see Screenshots and web
 dart run tapir tapir:snap
 ```
 
@@ -77,14 +77,16 @@ dart run tapir tapir:snap --interactiveOnly
 | `e<N>` | `tapir:snap` | The same Semantics node keeps its token across snapshots, and a token outlives its widget. A ref whose element left the tree is relocated by label (`reresolved` on the response) only when the snapshot recorded a binding for it, the live tree has the same number of nodes with that label and the match sits on the route the ref was minted on; otherwise it fails as `defunct` and you re-snap |
 | `q<N>` | `tapir:find`, `tapir:observe` | Re-resolved against the live tree on every action; survives rebuilds |
 
-Narrow a read with `--within=<eN>`, `--interactiveOnly` and `--grep=<regex>`; they compose. `--includeEnrichers` adds Wind state under each W-widget that has a `className`: up to seven contract fields, of which `bgColor` and `textColor` appear only when they resolve (`tapir:observe` keeps only `breakpoint` and `states` unless you pass `--includeEnrichers=full`; the host calls `Wind.installDebugResolver()` from `wind_kit`, read through `wind_kit_diagnostics_contracts`) and Magic state (`MagicTapirIntegration.install()` from `package:magic_devtools/tapir.dart`, after `Magic.init()`; it exists only in a `magic_devtools` release built on tapir, and `tapir:install` warns and skips it otherwise; see [Magic integration](https://anilcancakir.com/tapir/docs/plugins/magic-integration)). A ref line ending in `[offscreen]` or `[occluded]` names why an action would fail before you try it.
+Narrow a read with `--within=<eN>`, `--interactiveOnly` and `--grep=<regex>`; they compose. `--includeEnrichers` adds Wind state under each W-widget that has a `className`: up to seven contract fields, of which `bgColor` and `textColor` appear only when they resolve (`tapir:observe` keeps only `breakpoint` and `states` unless you pass `--includeEnrichers=full`; the host calls `Wind.installDebugResolver()` from `wind_kit`, read through `wind_kit_diagnostics_contracts`) and Magic state (`MagicTapirIntegration.install()` from `package:magic_devtools/tapir.dart`, after `Magic.init()`; it exists only in a `magic_devtools` release built on tapir, and `tapir:install` warns and skips it otherwise; see [Magic integration](https://anilcancakir.com/tapir/docs/plugins/magic-integration)). A ref line ending in `[offscreen]` or `[occluded]` names why an action would fail before you try it, and `[focused]` marks where a key press goes. A checkbox, radio or switch shows its state after the ref (`[checked]`, `[unchecked]`, `[mixed]`, `[on]`, `[off]`), and a control with no label is named by its tooltip. `tapir:press_key` needs no window focus: it gives back the focus Flutter parks while the app is inactive, which `tapir:snap` names on its first line.
 
 ## Actions and the actionability gate
 
 ```bash
-dart run tapir tapir:tap --ref=e2 --snapshot=diff
-dart run tapir tapir:fill --ref=e1 --text="ada@example.com" --json
+dart run tapir tapir:fill --find=Email --text="ada@example.com" --json
+dart run tapir tapir:tap --find="Sign in" --snapshot=diff
 ```
+
+A verb that acts on one widget takes exactly one target: `--find=<label>`, `--find-key=<key>` or `--ref=<eN|qN>` (over MCP, `ref` takes `text=<label>` or `key=<value>`). A label or key needs no snapshot; see [the `ref` parameter](https://anilcancakir.com/tapir/docs/mcp/tool-reference#the-ref-parameter).
 
 Gestures (`tap`, `hover`, `drag`, `scroll`, `double_click`, `right_click`, `triple_click`) and text verbs (`type`, `clear`, `fill`, `press_key`) dispatch real pointer and key events into the widget tree. `tap`, `hover`, `drag`, the click variants, `type`, `fill` and `set_checkbox` (on the control it taps) first pass the gate (`clear`, `scroll`, `press_key` and `select_option` skip it), in a fixed order, and a refusal names the reason an agent can branch on:
 
@@ -97,7 +99,7 @@ Gestures (`tap`, `hover`, `drag`, `scroll`, `double_click`, `right_click`, `trip
 | Stable across two frames | `not stable` | Wait for the animation; `--no-checkStable` |
 | Receives events (hit test) | `obscured by` | Dismiss the overlay (`tapir:reset_overlays`); `--no-checkReceivesEvents` |
 
-A green tick is dispatch, not effect. Add `--json` to print the whole response and read the `effect` block: `effect.changed` for `tap` and `scroll`, `effect.verified` and `effect.value` for `type`, `fill` and `clear`. When the hit test could not answer (routine on a web debug build) the response of a gated verb such as `tap`, `type` or `fill` carries a `checks` block with `receivesEvents: indeterminate` instead of a silent pass. A target tapir will not act on at all (a ref that is not a text field, say) answers the error type `refused` (code `-32001`), and a value it cannot use answers `invalid_param`. `tapir:run "tap --ref=e5" "snap --grep Counter"` batches verbs into one round trip.
+A green tick is dispatch, not effect. Add `--json` to print the whole response and read the `effect` block: `effect.changed` for `tap` and `scroll`, `effect.verified` and `effect.value` for `type`, `fill` and `clear`. When the hit test could not answer (routine on a web debug build) the response of a gated verb such as `tap`, `type` or `fill` carries a `checks` block with `receivesEvents: indeterminate` instead of a silent pass. A target tapir will not act on at all (a ref that is not a text field, say) answers the error type `refused` (code `-32001`), and a value it cannot use answers `invalid_param`. `tapir:run "tap --ref=e5" "snap --grep Counter"` batches verbs into one round trip. `--until=<text>` on `tap`, `fill`, `press_key` and `navigate` waits for that text on the active route after the action and exits 1 when it does not appear, which also stops a batch.
 
 ## Waiting and observing
 
@@ -110,6 +112,7 @@ dart run tapir tapir:wait_for --text="Welcome back" --timeoutMs=5000
 |:---|:---|
 | `tapir:wait_for` | Waits for `--text`, `--textGone` or `--expression` |
 | `tapir:wait_for_network_idle` | Waits until in-flight HTTP requests stay at zero for `--idleMs` |
+| `tapir:settle` | When no text is known (else `--until` or `tapir:wait_for`), waits until the screen stops drawing, instead of a fixed `sleep`; frames only, so a request or timer can still change it; exits 1 when not settled |
 | `tapir:observe` | A flat candidate list of interactive widgets with `q<N>` handles: observe once, act many times (no model call inside tapir) |
 | `tapir:console`, `tapir:exceptions` | In-app `debugPrint` output and `FlutterError`s, overflow included; `--since=<iso8601>` scopes errors to one action; `--grep` and `--logger` narrow the console buffer |
 | `tapir:get_routes` | The router's location and the top page (`tapir:navigate` and `tapir:navigate_back` change it) |
@@ -120,22 +123,22 @@ When the app is not producing frames (a hidden window or a backgrounded tab) tap
 
 ```bash
 dart run tapir tapir:screenshot --output=shot.jpg
-dart run tapir start --device=chrome --cdp-port=9333
 dart run tapir tapir:device_profile --preset=pixel-8
 ```
 
 | Surface | Behaviour |
 |:---|:---|
-| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers `--ref` captures only) |
+| Start modes | Test on `start --device=flutter-tester`: no window, no browser, debug builds only, and that run is enough. Use Chrome instead (`start --device=chrome --cdp-port=9222 --headless`) when asked, or for what the tester cannot run: URLs and deep links, browser Back, `kIsWeb` code, web-only or native plugins, a profile build; report what the tester could not show. Leave `--headless` out for a window (or when `start --help` does not list it), and `--cdp-port` too for `tapir_evaluate` in Chrome; `--device=macos` runs the desktop app. A dowel that lists `--sound` starts macOS and web apps muted, and `--sound` turns sound on; iOS simulators, Android emulators and web speech synthesis are not muted. Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser |
+| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref`, `--find` or `--find-key` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers widget captures only). An in-app capture (every target but a `--cdp-port` web session) is two image pixels per logical pixel |
 | Web screenshot | With `--cdp-port`, the CLI captures through CDP `Page.captureScreenshot`; the `tapir_screenshot` MCP tool stays in-isolate and can time out under CanvasKit, so prefer the CLI on web; a `--cdp-port` session cannot run `tapir_evaluate` (the `web-server` device has no evaluate) |
-| `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920` (viewport, DPR, touch, user agent); the emulation ends with the command, the window size stays. `tapir:resize_viewport --width --height` overrides the viewport until exit, or longer with `--hold` |
+| `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. On `flutter-tester` a preset sets size, ratio and target platform, `tapir:resize_viewport --width --height` the size; both stay until `--reset` or the end of the app. In Chrome (viewport, DPR, touch, user agent) the emulation ends with the command, the window size stays, and `tapir:resize_viewport` lasts until exit, or longer with `--hold` |
 | `tapir:hot_reload_and_snap` | Hot reload, then snapshot, screenshot and recent exceptions in one round trip |
 
 ## Performance tracing
 
 ```bash
 dart run tapir tapir:perf_begin --mode=attribution
-dart run tapir tapir:tap --ref=e7
+dart run tapir tapir:tap --find="Sign in"
 dart run tapir tapir:perf_end
 ```
 
@@ -164,15 +167,15 @@ The `tapir_*` tools ride on the `dowel` MCP server, so the client config key is 
 | Claude Desktop | `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`) |
 | Codex | `codex mcp add dowel ./bin/dowel mcp:serve` |
 
-Without tapir you hot reload, take a screenshot, drag the PNG into the chat, paste the widget source and ask why the button does nothing. With it the agent calls `tapir_snap`, then `tapir_tap` on `e7`: the gate checks the button, the tap lands and a fresh snap confirms it. A timing issue no longer needs a `Future.delayed` and a re-run to tell it from a bug, because the gate refuses with a reason that names the cause (`not stable`, `obscured by`, `off-viewport`).
+Without tapir you hot reload, take a screenshot, drag the PNG into the chat, paste the widget source and ask why the button does nothing. With it the agent calls `tapir_tap` with `ref: "text=Sign in"`: the gate checks the button, the tap lands and a snapshot confirms it. A timing issue no longer needs a `Future.delayed` and a re-run to tell it from a bug, because the gate refuses with a reason that names the cause (`not stable`, `obscured by`, `off-viewport`).
 
 ## For AI coding agents
 
 | Do | Because |
 |:---|:---|
 | Install tapir only behind `if (!kReleaseMode)` | Anyone who reaches the VM Service of a build that carries tapir can drive the app |
-| Start the app with `dart run tapir start`, not `flutter run` | Every `tapir:*` command dials the session dowel records |
-| Snap again after a navigation or rebuild, or use a `q<N>` handle from `tapir:find` | `e<N>` refs are frozen to the snapshot that minted them |
+| Start the app with `dart run tapir start --device=flutter-tester`, not `flutter run` | Every `tapir:*` command dials the session dowel records, and the tester takes no window or browser; report what it could not show as not covered |
+| Target a known control by label or key; after a navigation or rebuild, snap again for an `e<N>` or hold a `q<N>` handle from `tapir:find` | A selector is matched on every call, while `e<N>` refs are frozen to the snapshot that minted them |
 | Narrow a snapshot with `--within`, `--interactiveOnly` or `--grep` | A full tree costs context, and a sidebar that repeats page labels misleads an exact-label lookup |
 | Read `effect` (and `checks` when present) before trusting a green tick | A tick says the event left tapir, not that the widget took it |
 | Branch on the leading refusal substring, never on the trailing detail | The substrings and the gate order are a frozen contract; the detail is not |

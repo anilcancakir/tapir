@@ -15,6 +15,93 @@ import 'package:tapir/src/utils/error_envelope.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('text verbs on a selector', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final String ref in <String>['text=Email', 'key=email']) {
+      testWidgets('type and clear write the field $ref names', (
+        WidgetTester tester,
+      ) async {
+        final TextEditingController name = TextEditingController(text: 'x');
+        final TextEditingController email = TextEditingController();
+        addTearDown(name.dispose);
+        addTearDown(email.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: <Widget>[
+                  TextField(controller: name),
+                  TextField(
+                    key: const Key('email'),
+                    controller: email,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      hintText: 'you@x.com',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final Future<developer.ServiceExtensionResponse> typed =
+            tapirTypeHandler('ext.tapir.type', <String, String>{
+              'ref': ref,
+              'text': 'a@x.com',
+              'includeSnapshot': 'false',
+            });
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect((await typed).errorDetail, isNull);
+        expect(email.text, 'a@x.com');
+
+        final Future<developer.ServiceExtensionResponse> cleared =
+            tapirClearHandler('ext.tapir.clear', <String, String>{'ref': ref});
+        await tester.pump();
+        await tester.pump();
+        expect((await cleared).errorDetail, isNull);
+        expect(email.text, '');
+        expect(name.text, 'x');
+      });
+    }
+
+    testWidgets('type and clear refuse an ambiguous selector', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+                TextField(decoration: InputDecoration(labelText: 'Email')),
+              ],
+            ),
+          ),
+        ),
+      );
+      const Map<String, String> params = <String, String>{
+        'ref': 'text=Email',
+        'text': 'a',
+      };
+
+      for (final developer.ServiceExtensionResponse response
+          in <developer.ServiceExtensionResponse>[
+            await tapirTypeHandler('ext.tapir.type', params),
+            await tapirClearHandler('ext.tapir.clear', params),
+          ]) {
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'refused',
+        );
+      }
+    });
+  });
+
   group('ext_text_input', () {
     group('pressKey', () {
       // -----------------------------------------------------------------------
@@ -1599,6 +1686,239 @@ void main() {
         contains(contains('"diff-typed"')),
       );
       expect(lines.last, endsWith('lines changed)'));
+    });
+  });
+
+  group('tapirPressKeyHandler focus and consumed', () {
+    // Desktop: on the default Android variant focus ignores the lifecycle.
+    final TargetPlatformVariant desktop = TargetPlatformVariant.only(
+      TargetPlatform.macOS,
+    );
+
+    Future<void> setLifecycle(WidgetTester tester, AppLifecycleState state) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/lifecycle',
+          const StringCodec().encodeMessage(state.toString()),
+          (_) {},
+        );
+
+    Future<void> deactivate(WidgetTester tester) async {
+      addTearDown(() => setLifecycle(tester, AppLifecycleState.resumed));
+      await setLifecycle(tester, AppLifecycleState.inactive);
+    }
+
+    Future<Map<String, dynamic>> press(WidgetTester tester, String key) async {
+      final future = tapirPressKeyHandler(
+        'ext.tapir.press_key',
+        <String, String>{'key': key, 'includeSnapshot': 'false'},
+      );
+      bool done = false;
+      unawaited(future.whenComplete(() => done = true));
+      // Pumps with a duration so the handler's frame waits complete
+      // whichever frame they land on.
+      for (int i = 0; i < 20 && !done; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      return jsonDecode((await future).result!) as Map<String, dynamic>;
+    }
+
+    testWidgets(
+      'an inactive window gives focus back to the parked node and presses it',
+      (WidgetTester tester) async {
+        final List<KeyEvent> heard = <KeyEvent>[];
+        final FocusNode node = FocusNode(debugLabel: 'recorder');
+        addTearDown(node.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Focus(
+              focusNode: node,
+              onKeyEvent: (FocusNode _, KeyEvent event) {
+                heard.add(event);
+
+                return KeyEventResult.handled;
+              },
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        node.requestFocus();
+        await tester.pump();
+        await deactivate(tester);
+        expect(FocusManager.instance.primaryFocus, isNot(node));
+
+        final Map<String, dynamic> decoded = await press(tester, 'Enter');
+
+        expect(heard.whereType<KeyDownEvent>(), hasLength(1));
+        expect(decoded['focus'], <String, dynamic>{
+          'node': 'recorder',
+          'restored': true,
+        });
+        expect(decoded['consumed'], isTrue);
+        expect(tester.binding.lifecycleState, AppLifecycleState.inactive);
+      },
+      variant: desktop,
+    );
+
+    testWidgets('a text field gets its caret back with the focus', (
+      WidgetTester tester,
+    ) async {
+      final TextEditingController controller = TextEditingController(
+        text: 'abc',
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TextField(controller: controller)),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      await tester.pump();
+      await deactivate(tester);
+
+      await press(tester, 'Backspace');
+
+      expect(controller.text, 'ac');
+      // macOS edits a field through its own text input channel, not the key.
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('a user unfocus is left alone, while active and once parked', (
+      WidgetTester tester,
+    ) async {
+      final List<KeyEvent> heard = <KeyEvent>[];
+      final FocusNode node = FocusNode(debugLabel: 'recorder');
+      addTearDown(node.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Focus(
+            focusNode: node,
+            onKeyEvent: (FocusNode _, KeyEvent event) {
+              heard.add(event);
+
+              return KeyEventResult.handled;
+            },
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+      node.requestFocus();
+      await tester.pump();
+      node.unfocus();
+      await tester.pump();
+      final FocusNode? scope = FocusManager.instance.primaryFocus;
+      expect(scope, isA<FocusScopeNode>());
+
+      final Map<String, dynamic> active = await press(tester, 'Escape');
+      expect(FocusManager.instance.primaryFocus, scope);
+      expect((active['focus'] as Map<String, dynamic>)['restored'], isFalse);
+
+      await deactivate(tester);
+      final Map<String, dynamic> parked = await press(tester, 'Escape');
+      expect(FocusManager.instance.primaryFocus, scope);
+      expect((parked['focus'] as Map<String, dynamic>)['restored'], isFalse);
+      expect(heard, isEmpty);
+    }, variant: desktop);
+
+    testWidgets(
+      'an app where nothing was ever focused reports no restored node',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(const SizedBox.expand());
+        await tester.pump();
+
+        final Map<String, dynamic> active = await press(tester, 'Escape');
+        expect(active['focus'], <String, dynamic>{
+          'node': null,
+          'restored': false,
+        });
+        expect(active['consumed'], isFalse);
+
+        await deactivate(tester);
+        final Map<String, dynamic> parked = await press(tester, 'Escape');
+        expect(parked['focus'], <String, dynamic>{
+          'node': 'Root Focus Scope',
+          'restored': false,
+        });
+        expect(parked['consumed'], isFalse);
+      },
+      variant: desktop,
+    );
+
+    testWidgets('names the focused field by its semantics label', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: TextField(
+              autofocus: true,
+              decoration: InputDecoration(labelText: 'Email'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final Map<String, dynamic> decoded = await press(tester, 'F5');
+
+      expect(decoded['focus'], <String, dynamic>{
+        'node': 'Email',
+        'restored': false,
+      });
+      semantics.dispose();
+    });
+  });
+
+  group('tapirPressKeyHandler until', () {
+    testWidgets('reports a text the key brought up, then one that was there', (
+      WidgetTester tester,
+    ) async {
+      bool open = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) => Focus(
+              autofocus: true,
+              onKeyEvent: (FocusNode _, KeyEvent event) {
+                setState(() => open = true);
+
+                return KeyEventResult.handled;
+              },
+              child: Text(open ? 'Search open' : 'Press a key'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Future<Map<String, dynamic>> press(String until) async {
+        final future = tapirPressKeyHandler(
+          'ext.tapir.press_key',
+          <String, String>{
+            'key': 'F5',
+            'includeSnapshot': 'false',
+            'until': until,
+            'untilTimeoutMs': '300',
+          },
+        );
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        return jsonDecode((await future).result!) as Map<String, dynamic>;
+      }
+
+      final Map<String, dynamic> first = await press('Search open');
+      final Map<String, dynamic> second = await press('Search open');
+      final Map<String, dynamic> miss = await press('Press a key');
+
+      expect(first['untilMatched'], isTrue);
+      expect(first['alreadyPresent'], isFalse);
+      expect(first['consumed'], isTrue);
+      expect(second['alreadyPresent'], isTrue);
+      expect(miss['untilMatched'], isFalse);
     });
   });
 

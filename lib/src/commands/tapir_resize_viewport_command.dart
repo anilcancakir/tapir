@@ -8,8 +8,92 @@ import '../cdp/cdp_client.dart';
 /// How often a held session checks that Chrome is still there.
 const Duration _kHoldPoll = Duration(milliseconds: 250);
 
+/// Whether the session [state] is an app on Flutter's headless
+/// `flutter-tester` device, which has no Chrome to talk CDP to.
+bool isFlutterTesterSession(Map<String, dynamic>? state) =>
+    state?['device'] == 'flutter-tester';
+
+/// Calls `ext.tapir.view` with [params] in the `flutter-tester` app of
+/// [state], prints [done] of the view it answered and returns the exit code.
+///
+/// The verbs that call this run without a connection of their own
+/// ([CommandBoot.none]), so the checks dowel makes for a connected command are
+/// made here: a session of another project is refused, and an app that is
+/// still building or starting is [DowelCommand.exitTryAgain]. The VM Service
+/// URI holds an authentication code and is never printed.
+Future<int> setFlutterTesterView(
+  DowelContext ctx,
+  Map<String, dynamic> state, {
+  required Map<String, String> params,
+  required String Function(Map<String, dynamic> view) done,
+}) async {
+  // 1. Never drive somebody else's app.
+  final String? ownership = sessionOwnershipError(
+    state: state,
+    workingDirectory: Directory.current.path,
+    explicitStatePath: StateFile.explicitPath(),
+  );
+  if (ownership != null) {
+    ctx.output.error(ownership);
+    return 1;
+  }
+
+  final Object? uri = state['vmServiceUri'];
+  if (uri is! String) {
+    ctx.output.error(
+      'The session has no vmServiceUri yet. Run `dowel status`: retry while '
+      'the app is building, otherwise run '
+      '`dowel start --device=flutter-tester`.',
+    );
+    final Object? pid = state['pid'];
+    final bool building =
+        state['booting'] == true && pid is int && processAlive(pid);
+    return building ? DowelCommand.exitTryAgain : 1;
+  }
+
+  // 2. Dial and call.
+  final VmServiceClient client = VmServiceClient(uri);
+  try {
+    await client.connect();
+    final Map<String, dynamic> view = await client
+        .callServiceExtension<Map<String, dynamic>>(
+          'ext.tapir.view',
+          isolateId: await client.getMainIsolateId(),
+          params: params,
+        );
+    ctx.output.success(done(view));
+    return 0;
+  } on ExtensionNotRegisteredException catch (e) {
+    ctx.output.error(e.message);
+    return DowelCommand.exitTryAgain;
+  } on IOException catch (e) {
+    ctx.output.error(
+      'Could not reach the app (${e.runtimeType}). If `dowel status` says it '
+      'is gone, run `dowel start --device=flutter-tester`.',
+    );
+    return 1;
+  } on Exception catch (e) {
+    ctx.output.error('The view was not changed: $e');
+    return 1;
+  } finally {
+    await client.disconnect();
+  }
+}
+
+/// `375x812 @ 2.0x (iOS)` for a view `ext.tapir.view` answered.
+String describeFlutterTesterView(Map<String, dynamic> view) =>
+    '${_pixels(view['width'])}x${_pixels(view['height'])} @ ${view['dpr']}x '
+    '(${view['platform']})';
+
+String _pixels(Object? value) =>
+    (value! as num).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
 /// `dowel tapir:resize_viewport --width=<px> --height=<px>`: resize the running
 /// Flutter web app viewport via Chrome DevTools Protocol Emulation methods.
+///
+/// On the `flutter-tester` device there is no Chrome: the app sets its own
+/// view (`ext.tapir.view`), which lasts until `--reset` or the end of the
+/// process. The rest of this comment is about Chrome.
 ///
 /// Reads the CDP port from `~/.dowel/state.json` (written by
 /// `dowel start --cdp-port=<port>`). Does not require a VM Service
@@ -28,7 +112,8 @@ final class TapirResizeViewportCommand extends DowelCommand {
   @override
   String get description =>
       'Resize the running Flutter web app viewport via Chrome DevTools '
-      'Protocol, for as long as the CDP session lasts (--hold keeps it).';
+      'Protocol, for as long as the CDP session lasts (--hold keeps it), or '
+      'the view of a flutter-tester app, which stays.';
 
   @override
   CommandBoot get boot => CommandBoot.none;
@@ -57,12 +142,14 @@ final class TapirResizeViewportCommand extends DowelCommand {
       )
       ..addFlag(
         'mobile',
-        help: 'Enable mobile device profile (touch + viewport meta + text autosizing).',
+        help:
+            'Enable mobile device profile (touch + viewport meta + text '
+            'autosizing). Chrome only.',
         defaultsTo: false,
       )
       ..addFlag(
         'touch',
-        help: 'Enable touch event synthesis.',
+        help: 'Enable touch event synthesis. Chrome only.',
         defaultsTo: false,
       )
       ..addFlag(
@@ -70,13 +157,15 @@ final class TapirResizeViewportCommand extends DowelCommand {
         help:
             'Keep the CDP session open so the override outlives this '
             'command: it lasts until Ctrl-C or until Chrome exits. Run it in '
-            'the background.',
+            'the background. A flutter-tester view stays without it.',
         defaultsTo: false,
         negatable: false,
       )
       ..addFlag(
         'reset',
-        help: 'Clear all emulation overrides (metrics + touch + user agent).',
+        help:
+            'Clear all emulation overrides (metrics + touch + user agent); on '
+            'flutter-tester, return to the size and platform of the start.',
         defaultsTo: false,
         negatable: false,
       );
@@ -99,8 +188,12 @@ final class TapirResizeViewportCommand extends DowelCommand {
       return 1;
     }
 
-    // 1. Read StateFile; fail fast when cdpPort is absent.
+    // 1. Read StateFile; fail fast when cdpPort is absent. A flutter-tester
+    //    app has no Chrome and sizes itself.
     final Map<String, dynamic>? state = await StateFile.read();
+    if (state != null && isFlutterTesterSession(state)) {
+      return _resizeFlutterTester(ctx, state, reset: resetOnly);
+    }
     if (state == null || state['cdpPort'] == null) {
       ctx.output.error(
         'CDP not enabled. Run `dowel start --cdp-port=9222` first to '
@@ -191,6 +284,48 @@ final class TapirResizeViewportCommand extends DowelCommand {
       // 5. Always close the CDP connection regardless of success or failure.
       await client.close();
     }
+  }
+
+  Future<int> _resizeFlutterTester(
+    DowelContext ctx,
+    Map<String, dynamic> state, {
+    required bool reset,
+  }) async {
+    if (reset) {
+      return setFlutterTesterView(
+        ctx,
+        state,
+        params: const <String, String>{'reset': 'true'},
+        done: (Map<String, dynamic> view) =>
+            'View back to ${describeFlutterTesterView(view)}.',
+      );
+    }
+
+    final int exit = await setFlutterTesterView(
+      ctx,
+      state,
+      params: <String, String>{
+        'width': '${ctx.input.option('width')}',
+        'height': '${ctx.input.option('height')}',
+        'dpr': '${ctx.input.option('dpr') ?? '1.0'}',
+      },
+      done: (Map<String, dynamic> view) =>
+          'View set to ${describeFlutterTesterView(view)}. It stays, through a '
+          'hot restart too, until --reset or the end of the app.',
+    );
+    final bool chromeFlags = <String>[
+      'mobile',
+      'touch',
+      'hold',
+    ].any((String flag) => _readBool(ctx.input.option(flag)));
+    if (exit == 0 && chromeFlags) {
+      ctx.output.info(
+        '--mobile, --touch and --hold are for Chrome and change nothing on '
+        'flutter-tester.',
+      );
+    }
+
+    return exit;
   }
 
   /// Returns once [client] loses its session (Chrome exited) or the process

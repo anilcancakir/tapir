@@ -4,6 +4,7 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'until_option.dart';
 import 'web_visibility.dart';
 
 /// `dowel tapir:navigate --route=<path>` — push a named route onto the
@@ -40,6 +41,7 @@ class TapirNavigateCommand extends DowelCommand {
           'tree, only the lines changed since the last snapshot, or nothing. '
           'Overrides --includeSnapshot.',
     );
+    addUntilOptions(parser);
   }
 
   @override
@@ -59,11 +61,31 @@ class TapirNavigateCommand extends DowelCommand {
         'snapshot': snapshotMode
       else
         'includeSnapshot': includeSnapshot.toString(),
+      ...untilParams(ctx),
     });
     reportFrameWarning(ctx, response);
-    if (includeSnapshot || wantsJson(ctx)) {
+    return finishWithUntil(
+      ctx,
+      response,
+      verb: 'navigate',
+      printResult: () => _printResult(
+        ctx,
+        response,
+        route: route,
+        includeSnapshot: includeSnapshot,
+      ),
+    );
+  }
+
+  void _printResult(
+    DowelContext ctx,
+    Map<String, dynamic> response, {
+    required String route,
+    required bool includeSnapshot,
+  }) {
+    if (printsEnvelope(ctx, includeSnapshot: includeSnapshot)) {
       ctx.output.writeln(jsonEncode(response));
-      return 0;
+      return;
     }
 
     // `navigated: false` means the URL verify found no change. A Navigator 1.0
@@ -83,6 +105,5 @@ class TapirNavigateCommand extends DowelCommand {
     }
     final snapshot = response['snapshot'] as String?;
     if (snapshot != null) ctx.output.writeln(snapshot);
-    return 0;
   }
 }

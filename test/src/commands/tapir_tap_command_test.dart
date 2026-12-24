@@ -150,6 +150,113 @@ void main() {
       },
     );
 
+    group('--until verdict', () {
+      Future<(int, String)> tap(
+        Map<String, Object?> options,
+        Map<String, dynamic> response,
+      ) async {
+        final output = BufferedOutput();
+        final exit = await TapirTapCommand().handle(
+          _StubContext(
+            input: MapInput({'ref': 'e5', 'until': 'Saved', ...options}),
+            output: output,
+            response: response,
+          ),
+        );
+        return (exit, output.content);
+      }
+
+      test('a hit exits 0 with the summary line alone', () async {
+        final (exit, content) = await tap(const {}, const {
+          'ref': 'e5',
+          'untilMatched': true,
+          'alreadyPresent': false,
+        });
+
+        expect(exit, equals(0));
+        expect(content.trim().split('\n'), hasLength(1));
+        expect(content, contains('Tapped e5'));
+        expect(content, isNot(contains('untilMatched')));
+      });
+
+      test('a miss exits 1 and says not to repeat the tap', () async {
+        final (exit, content) = await tap(const {}, const {
+          'ref': 'e5',
+          'untilMatched': false,
+        });
+
+        expect(exit, equals(1));
+        expect(
+          content.trim().split('\n').last,
+          '[ERROR] tap done, but "Saved" did not appear; '
+          'do not repeat the action, take a snapshot',
+        );
+      });
+
+      test('a match that was there before the tap exits 0 and warns', () async {
+        final (exit, content) = await tap(const {}, const {
+          'ref': 'e5',
+          'untilMatched': true,
+          'alreadyPresent': true,
+        });
+
+        expect(exit, equals(0));
+        // First, so the digest of a tapir:run step carries it.
+        expect(content.split('\n').first, startsWith('[ERROR] ⚠ "Saved" was'));
+        expect(content, contains('proves nothing'));
+        expect(content, isNot(contains('did not appear')));
+      });
+
+      test('a response without untilMatched is a miss from an older '
+          'tapir', () async {
+        final (exit, content) = await tap(const {}, const {'ref': 'e5'});
+
+        expect(exit, equals(1));
+        expect(content, contains('did not appear'));
+        expect(content, contains('older tapir'));
+      });
+
+      test('--json keeps the envelope and exits 1 on a miss', () async {
+        final (exit, content) = await tap(
+          const {'json': true},
+          const {'ref': 'e5', 'untilMatched': false},
+        );
+
+        expect(exit, equals(1));
+        expect(
+          jsonDecode(content.split('\n').first),
+          equals({'ref': 'e5', 'untilMatched': false}),
+        );
+        expect(content, contains('did not appear'));
+      });
+
+      test('--includeSnapshot prints the tree after the summary', () async {
+        final (exit, content) = await tap(
+          const {'includeSnapshot': true},
+          const {
+            'ref': 'e5',
+            'untilMatched': true,
+            'alreadyPresent': false,
+            'snapshot': '- text "Saved"',
+          },
+        );
+
+        expect(exit, equals(0));
+        expect(content.trim().split('\n').last, equals('- text "Saved"'));
+        expect(content, isNot(contains('"untilMatched"')));
+      });
+
+      test('an empty --until counts as not given', () async {
+        final (exit, content) = await tap(
+          const {'until': ''},
+          const {'ref': 'e5'},
+        );
+
+        expect(exit, equals(0));
+        expect(content, isNot(contains('did not appear')));
+      });
+    });
+
     test('handle omits until params when --until is absent', () async {
       final ctx = _StubContext(
         input: MapInput(const {'ref': 'e5'}),
@@ -176,6 +283,35 @@ void main() {
         output: BufferedOutput(),
       );
       final exit = await TapirTapCommand().handle(ctx);
+      expect(exit, equals(1));
+      expect(ctx.lastMethod, isNull);
+    });
+
+    test('--find and --find-key reach the extension as selectors', () async {
+      for (final (Map<String, Object?> options, String ref) in [
+        ({'find': 'Sign in'}, 'text=Sign in'),
+        ({'find-key': 'save'}, 'key=save'),
+      ]) {
+        final ctx = _StubContext(
+          input: MapInput(options),
+          output: BufferedOutput(),
+        );
+
+        final exit = await TapirTapCommand().handle(ctx);
+
+        expect(exit, equals(0), reason: ref);
+        expect(ctx.lastParams, containsPair('ref', ref));
+      }
+    });
+
+    test('--find beside --find-key is refused without a call', () async {
+      final ctx = _StubContext(
+        input: MapInput(const {'find': 'Save', 'find-key': 'save'}),
+        output: BufferedOutput(),
+      );
+
+      final exit = await TapirTapCommand().handle(ctx);
+
       expect(exit, equals(1));
       expect(ctx.lastMethod, isNull);
     });

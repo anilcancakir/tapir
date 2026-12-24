@@ -12,6 +12,7 @@ Sections are ordered alphabetically. Every section names the dispatch surface
 example payloads show the `params.arguments` object inside the `tools/call` JSON-RPC
 request; the substrate MCP server wraps the response as `CallToolResult` text content.
 
+- [The `ref` parameter: tokens and selectors](#the-ref-parameter)
 - [Universal response fields: `framesForced`, `warnings`, `reresolved`](#universal-response-fields-framesforced-warnings-reresolved)
 - [Universal response field: `effect`](#universal-response-field-effect)
 - [tapir_blur](#tapir_blur)
@@ -48,6 +49,7 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_scroll](#tapir_scroll)
 - [tapir_select_option](#tapir_select_option)
 - [tapir_set_checkbox](#tapir_set_checkbox)
+- [tapir_settle](#tapir_settle)
 - [tapir_snap](#tapir_snap)
 - [tapir_tap](#tapir_tap)
 - [tapir_triple_click](#tapir_triple_click)
@@ -56,12 +58,52 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_wait_for_network_idle](#tapir_wait_for_network_idle)
 - [Related Documentation](#related-documentation)
 
-A minimal session: read the screen, then act on a ref from the snapshot.
+A minimal session: act on a control by its label, then check the result. Snapshot when you need to discover
+what is on screen. See [The `ref` parameter](#the-ref-parameter).
 
 ```json
+{ "name": "tapir_tap", "arguments": { "ref": "text=Sign in" } }
 { "name": "tapir_snap", "arguments": { "interactiveOnly": true } }
-{ "name": "tapir_tap", "arguments": { "ref": "e5" } }
 ```
+
+<a name="the-ref-parameter"></a>
+## The `ref` parameter: tokens and selectors
+
+Every tool that acts on a `ref` (and `tapir_drag` on `startRef` and `endRef`) takes one of
+four forms. The `within` scopes of `tapir_snap` and `tapir_find` take only an `e<N>`.
+
+| Form | Names |
+|:---|:---|
+| `e5` | A node of an earlier `tapir_snap` |
+| `q3` | A handle from `tapir_find` or `tapir_observe`, looked up again on each call |
+| `text=Save` | The widget whose semantics label (or tooltip, without a label) or `Text` is exactly `Save` |
+| `key=save-button` | The widget with that `Key`, compared as `tapir_find` compares `key` |
+
+```json
+{ "name": "tapir_tap", "arguments": { "ref": "text=Save" } }
+```
+
+The last two are selectors. The value is everything after the first `=`, so a label may
+contain one. A selector is resolved once per call, mints no `e<N>` or `q<N>`, and comes back
+unchanged where the response echoes `ref`.
+
+A selector looks at the active route(s) only. It skips a route under an opaque one, `Offstage`
+subtrees, the hidden children of an `IndexedStack`, a `Visibility` that maintains only its
+state, and list children that only a keep-alive holds (another tab's page). It keeps list rows
+that are built but scrolled out of view, which a tap then scrolls to, and a page under a
+dialog, which the gate then refuses as obscured. A widget laid out but invisible (zero
+opacity) also counts.
+
+When several widgets match, one interactive match wins: a title and a button that both read
+"Delete" resolve to the button. For `text=`, a control whose whole label is the value comes
+before one that shows it among other texts (a tile with a subtitle). Otherwise the call is
+refused and nothing is acted on:
+
+| Problem | `envelope.type` | Message |
+|:---|:---|:---|
+| Several interactive matches, or several with none interactive | `refused` | The label and rect of each match (ten at most), and how to narrow |
+| No match | `not_found` | Says so; for `text=`, `suggestions` holds close labels |
+| Unknown prefix (`foo=bar`) or no value (`text=`) | `invalid_param` | The two accepted selectors |
 
 <a name="universal-response-fields-framesforced-warnings-reresolved"></a>
 ## Universal response fields: `framesForced`, `warnings`, `reresolved`
@@ -171,7 +213,7 @@ Empty the `TextEditingController` backing the resolved text field (Playwright
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref of a `TextField` / `TextFormField` / `EditableText` (e.g. `"e5"`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of a `TextField` / `TextFormField` / `EditableText`. |
 | `includeSnapshot` | boolean | no | Embed the post-clear snapshot. Default `false`. |
 
 ### Returns
@@ -271,10 +313,16 @@ Error: never; missing crumbs is treated as the empty-logs success path.
 Dispatch: `dowel:tapir:device_profile`
 
 Emulate a named device profile (viewport + DPR + touch + user agent) via Chrome DevTools
-Protocol. Requires the substrate to have been started with `--cdp-port`. The emulated
-viewport, DPR, touch and user agent last only as long as the CDP session the call opens,
-which closes when it returns; only the Chrome window size it sets stays. For a viewport
-that lasts, run the CLI `tapir:resize_viewport --hold` in the background.
+Protocol, or on a `flutter-tester` app. In Chrome it requires the substrate to have been
+started with `--cdp-port`. The emulated viewport, DPR, touch and user agent last only as
+long as the CDP session the call opens, which closes when it returns; only the Chrome window
+size it sets stays. For a viewport that lasts, run the CLI `tapir:resize_viewport --hold`
+in the background.
+
+On `dowel start --device=flutter-tester` a preset sets the size, the pixel ratio and the
+Flutter target platform (iPhone and iPad iOS, Pixel android, desktop macOS), through
+[`ext.tapir.view`](#tapir_resize_viewport). They stay, through a hot restart too, until `reset` or
+the end of the app, and `reset` returns to the size and platform of the start.
 
 ### Input schema
 
@@ -282,16 +330,17 @@ that lasts, run the CLI `tapir:resize_viewport --hold` in the background.
 |:---|:---|:---|:---|
 | `preset` | string | no | One of `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. Omit when using `list` or `reset`. |
 | `list` | boolean | no | List all available presets. When `true`, `preset` + `reset` are ignored. Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent). Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. Default `false`. |
 
 ### Returns
 
-Success (`preset`): `{ applied: "<preset-name>", viewport: { width, height, dpr, mobile,
-touch } }`. Success (`list`): `{ presets: [ { name, width, height, dpr, mobile }, ... ] }`.
-Success (`reset`): `{ reset: true }`.
+Success: the command's text output. `list` prints one line per preset. A preset on
+`flutter-tester` answers `Emulating <preset>: <width>x<height> @ <dpr>x (<platform>). It
+stays, through a hot restart too, until --reset or the end of the app.`
 
-Error: unknown preset name (the response suggests running with `list: true`); `cdpPort`
-not configured.
+Error: unknown preset name (the message suggests `--list`); on any target but
+`flutter-tester`, `cdpPort` not configured. On the tester, an unreachable app or another
+project's session.
 
 ### Example call
 
@@ -346,7 +395,7 @@ widget's centre with ~100ms between them (Playwright double-click model). Trigge
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref from a prior `tapir_snap`. Shape `e<N>` or `q<N>`. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -380,8 +429,8 @@ Move events + Up sequence from `startRef`'s centre to `endRef`'s centre.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `startRef` | string | yes | Source widget ref (`e<N>`). |
-| `endRef` | string | yes | Target widget ref (`e<N>`). |
+| `startRef` | string | yes | [Ref or selector](#the-ref-parameter) of the source widget. |
+| `endRef` | string | yes | [Ref or selector](#the-ref-parameter) of the target widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -417,7 +466,7 @@ by itself.
 A session started with `--cdp-port` cannot evaluate: dowel runs flutter on the
 `web-server` device there, which has no VM Service `evaluate`, so the tool returns an
 error (dowel 1.0.4 and newer says why in one line). Run `dowel stop`, then `dowel start --device=chrome` without
-`--cdp-port` to evaluate; that gives up the CDP-only commands. `tapir:doctor` prints the
+`--cdp-port` to evaluate; that gives up what needs CDP in Chrome. `tapir:doctor` prints the
 same note for a session that records a `cdpPort`.
 
 ### Input schema
@@ -474,6 +523,10 @@ Success: `{ exceptions: [ { type, message, stackHead, library, fatal, time }, ..
 count: <int> }`. `stackHead` is the first 3 lines of the stack trace. `fatal` is always
 `false` for in-package captured entries.
 
+On `flutter-tester` an uncaught async error would end the process; after
+`TapirPlugin.install()` it is captured instead and listed with `library: "uncaught async
+error"`. A `PlatformDispatcher.onError` the app sets later replaces tapir's.
+
 ### Example call
 
 ```json
@@ -487,27 +540,30 @@ count: <int> }`. `stackHead` is the first 3 lines of the stack trace. `fatal` is
 
 Dispatch: `ext.tapir.fill`
 
-Fill a text field by ref in one call: focus, clear, type, settle. Composes the gated
-`ext.tapir.focus`, `ext.tapir.clear`, and `ext.tapir.type` handlers (so the actionability
-gate, IME focus, and `onChanged`/validator firing all run) and retries the whole sequence
-once when the ref goes stale mid-fill. Replaces the manual focus + clear + type dance.
+Fill a text field by ref in one call: gate, focus, clear, type, settle. The actionability
+gate runs once, before the first change, so a refused fill leaves the field's value and the
+focus as they were; `onChanged` and the validators fire as they do for `tapir_type`. The
+whole sequence is retried once when the ref goes stale mid-fill. Replaces the manual focus +
+clear + type dance.
 
 ### Input schema
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Text-field ref token (`e<N>` or `q<N>`) from a prior `tapir_snap` / `tapir_find`. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the text field. |
 | `text` | string | yes | Value to set. Replaces existing content. Pass `""` to clear. |
 | `includeSnapshot` | boolean | no | Embed the post-fill snapshot (default `true`). |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. `diff` returns only the snapshot lines the fill changed since your last unfiltered snapshot (see [`tapir_tap`](#tapir_tap)). |
+| `until` | string | no | Text to wait for after the fill (see [`tapir_tap`](#tapir_tap)). A fill with `effect.verified: false` does not wait, and its response has neither `untilMatched` nor `alreadyPresent`. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
 Success: `{ ref, text, filled: true, effect }` plus an optional `snapshot` (YAML) and, when
-the gate could not confirm the target receives the event, the `checks` block of its type
-step (see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)):
+the gate could not confirm the target receives the event, its `checks` block
+(see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)):
 a fill whose receives-events check was `indeterminate` or `skipped` no longer reads as a clean
 pass. The
 `effect` block is `{kind: "text", verified, value, target}`: `value` is read after the
@@ -516,8 +572,9 @@ and `target` is `{matchKind: "overlap"|"nearest"|"element", label, rect}`, which
 written. A label or static-text handle keeps the `nearest` fallback; read `target` when
 `matchKind` is `nearest`. A ref whose node is an interactive non-text control (button,
 checkbox, radio, switch, slider, link) is refused with `ref eN is a <role>, not a text
-field`. On a permanently stale handle (after the single retry) the response is a typed
-`stale` error envelope.
+field`, and so is a `text=` selector that names one text inside such a control. On a
+permanently stale handle (after the single retry) the response is a typed `stale` error
+envelope.
 
 ### Example call
 
@@ -546,6 +603,9 @@ predicates still match.
 | `semanticsLabel` | string | no | Exact match against `SemanticsNode.label` only (no Text fallback). |
 | `key` | string | no | Match against a widget `Key`. For `ValueKey`, pass the inner value's `toString()`. |
 | `within` | string | no | Evaluate the predicates inside one subtree: the `e<N>` ref of the region to search. The scope becomes part of the minted `q<N>` handle, so it survives every re-resolve; once the scope stops resolving the handle reports `matched: false` with a diagnostic naming it. |
+
+For `text`, `contains` and `semanticsLabel`, a node with no label of its own answers to its
+tooltip; with a label, the tooltip matches nothing.
 
 At least one of the first four must be supplied; `within` alone is refused. The predicates
 are not intersected: the resolver uses the first one that is set, in the order `key`,
@@ -583,7 +643,7 @@ parity). Walks to the nearest `Focus` ancestor and calls `requestFocus()`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (e.g. `"e5"`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed the post-focus snapshot. Default `false`. |
 
 ### Returns
@@ -689,7 +749,7 @@ Hover a mouse cursor over a widget by ref. Mouse-only (no touch equivalent). Syn
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
@@ -724,6 +784,8 @@ when Magic is installed, falling back to `Navigator.of(root).pushNamed(...)`.
 | `route` | string | yes | Route path. Must start with `/`. Example: `/monitors/123`. |
 | `includeSnapshot` | boolean | no | Embed the post-navigation snapshot. Default `true`. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. After a navigation `diff` mostly shows a whole new screen; it pays off when the route only changes a part of it. |
+| `until` | string | no | Text to wait for after the navigation (see [`tapir_tap`](#tapir_tap)). It waits on `navigated: false` too, so it confirms a page in an app without a Router. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
@@ -812,8 +874,11 @@ boundary node; the descendants it absorbs get no candidate.
 
 ### Returns
 
-Success: `{ candidates: [ { ref, role, label, value, bounds, isEnabled, isVisible,
-inViewport, occluded, enrichers: { ... } }, ... ] }`. `inViewport` is `false` when the
+Success: `{ candidates: [ { ref, role, label, value, state?, bounds, isEnabled, isVisible,
+inViewport, occluded, enrichers: { ... } }, ... ] }`. `label` is the node's tooltip when it
+has no label. `state` is present only on a checkbox, radio or switch: `checked`,
+`unchecked`, `mixed`, `on` or `off` (a radio still has role `checkbox`). `inViewport` is
+`false` when the
 bounds lie outside the view; `occluded` is `true` when a hit test at the bounds' centre
 reaches a widget painted above the candidate instead of the candidate itself (`false` for
 a candidate that is not visible, since it has no centre worth probing). `isVisible` keeps
@@ -1112,6 +1177,10 @@ Press a hardware key (optionally with modifiers). Delivers `KeyDownEvent` +
 would a real press. A single letter or digit presses the key that carries
 that character; text entry still goes through `tapir_type`.
 
+The window need not be in front. While the app is inactive, Flutter on desktop and web
+parks focus on the root scope; the tool gives it back to the parked node before the
+press, without a lifecycle change. Focus the user cleared with `unfocus()` stays cleared.
+
 ### Input schema
 
 | Parameter | Type | Required | Description |
@@ -1119,12 +1188,25 @@ that character; text entry still goes through `tapir_type`.
 | `key` | string | yes | Logical key label (e.g. `Enter`, `Escape`, `Tab`, `ArrowDown`), or one letter or digit (`S`, `7`). |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed the post-key snapshot. Default `true`. |
+| `until` | string | no | Text to wait for after the press (see [`tapir_tap`](#tapir_tap)). |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 | `modifiers` | array<string> | no | Subset of `control` (or `ctrl`), `shift`, `alt`, `meta`, in any case. Each is held down before the key and released after it, even when delivery throws, so exact-match shortcuts such as Shift+Tab or Ctrl+S fire. An unknown name is an error before anything is pressed. On the CLI this is a comma list (`--modifiers=control,shift`). |
 
 ### Returns
 
-Success: `{ ok: true, key: "<label>" }`, plus the post-key snapshot unless `snapshot` is
-`none` or `includeSnapshot` is `false`.
+Success: `{ ok: true, key: "<label>", focus: { node, restored }, consumed }`, plus the
+post-key snapshot unless `snapshot` is `none` or `includeSnapshot` is `false`.
+
+| Field | Type | Description |
+|:---|:---|:---|
+| `focus.node` | string \| null | The node that had focus when the key went down: its semantics label, else its `debugLabel`, else its widget type. A scope (`Root Focus Scope`, say) means no widget had focus; null means nothing in the app has asked for focus yet, and Flutter drops the key. |
+| `focus.restored` | bool | `true` when focus was parked and this press gave it back to a widget. `false` when it was not parked, or when no widget had it before. |
+| `consumed` | bool \| null | `true` when a focus node between the focused one and the root, or an early key handler of the app, handled the key down (or threw, see `tapir_exceptions`). `false` when none did. `null` when the binding is holding the key back behind a real key press, so it has not reached the focus tree yet. |
+
+`consumed: false` says that no widget consumed the key, not that nothing happened: a
+handler can act and answer `ignored`, a text field stops the characters it takes from the
+input method without handling them, and `HardwareKeyboard` handlers are not counted. Read
+the snapshot for the effect. The modifiers and the key up are not part of the reading.
 
 ### Example call
 
@@ -1168,11 +1250,23 @@ three indicate no work was done, confirming idempotency.
 
 Dispatch: `dowel:tapir:resize_viewport`
 
-Resize the running Flutter web app viewport via Chrome DevTools Protocol. Requires
-dowel to have been started with `--cdp-port`. Chrome drops the override when the
-DevTools session that sent it detaches, so through this tool it ends when the call
-returns; the CLI's `--hold` flag (`tapir:resize_viewport --hold`, run in the background) keeps
-the session open and is the way to drive the app at the new size.
+Resize the running app: the view of a `flutter-tester` app, or a web app's viewport via
+Chrome DevTools Protocol. Any other device cannot be resized.
+
+On `dowel start --device=flutter-tester` the size is in effect when the call returns and
+stays, through a hot restart too (the size comes back about a second after it, and every
+verb that wakes frames waits for it), until `reset` or the end of the app. It leaves the
+platform alone, and `mobile` and `touch` change nothing there.
+
+In Chrome it requires dowel to have been started with `--cdp-port`. Chrome drops the
+override when the DevTools session that sent it detaches, so through this tool it ends when
+the call returns; the CLI's `--hold` flag (`tapir:resize_viewport --hold`, run in the
+background) keeps the session open and is the way to drive the app at the new size.
+
+`ext.tapir.view` is what the tester path calls; it has no MCP tool or command of its own.
+It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform`
+name), or `reset=true`, answers `{ width, height, dpr, platform }` once the size is in
+effect, and is `refused` (`-32001`) on any other target.
 
 ### Input schema
 
@@ -1183,16 +1277,19 @@ the session open and is the way to drive the app at the new size.
 | `dpr` | number | no | Device pixel ratio (default `1.0`). Use `2.0` for Retina, `3.0` for iPhone Pro. Must be > 0. |
 | `mobile` | boolean | no | Enable mobile device profile. Default `false`. |
 | `touch` | boolean | no | Enable touch event synthesis (browser fires touch events instead of mouse). Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent). When `true`, all other params are ignored. Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. When `true`, all other params are ignored. Default `false`. |
 
 ### Returns
 
-Success: the command's text output, `Viewport override sent: 375x812 @ 3.0x (mobile=true
-touch=true).` followed by a note that the override ends with the call. With `reset: true`:
-`Viewport reset to defaults.`
+Success: the command's text output. In Chrome, `Viewport override sent: 375x812 @ 3.0x
+(mobile=true touch=true).` followed by a note that the override ends with the call; with
+`reset: true`, `Viewport reset to defaults.` On `flutter-tester`, `View set to 375x812 @
+2.0x (android). It stays, through a hot restart too, until --reset or the end of the app.`,
+or `View back to <size> (<platform>).` for a reset.
 
 Errors (the call is reported with `isError`): `CDP not enabled` when the session has no
-`cdpPort`; `A resize needs a positive --width and --height ... or --reset` when neither a size
+`cdpPort` on a target other than `flutter-tester`; on the tester, an unreachable app or
+another project's session, or an app still building or not yet registering `ext.tapir.view`; `A resize needs a positive --width and --height ... or --reset` when neither a size
 nor `reset` is given. An argument the schema does not list, such as the old
 `deviceScaleFactor`, is refused before the command runs.
 
@@ -1217,7 +1314,7 @@ parity). Injects `PointerDownEvent` + 50ms hold + `PointerUpEvent` (mouse kind,
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1259,10 +1356,11 @@ are already known. See [tapir:run](../commands/tapir-run.md) for the step gramma
 Text: one line per step (`[1/3] tap --ref=e5 ok: <first output line, cut to 120
 characters>`), then the last step's full output. The batch stops at the first failing step
 and returns `step N failed (exit C): <step>` with that step's output; with `continue: true`
-it runs every step and reports the first failure. A step cannot be another `tapir_run`, nor a
+it runs every step and reports the first failure. A step with `--until=<text>` whose text does
+not appear fails this way, although its action was sent: do not repeat it. A step cannot be another `tapir_run`, nor a
 verb that does not run on the connected app (resize_viewport, device_profile, install, doctor, perf_campaign,
-perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--text`,
-`--key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
+perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--find`,
+`--find-key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
 snapshot.
 
 ### Example call
@@ -1293,7 +1391,7 @@ fallback is CLI-only and does not apply to this MCP tool.
 |:---|:---|:---|:---|
 | `format` | string | no | `jpeg` or `png`. Default `jpeg`. |
 | `quality` | integer | no | JPEG quality 0-100 (higher is better). Default `70`. Ignored when format is `png`. |
-| `ref` | string | no | Capture only this widget: an `e<N>` from `tapir_snap` or a `q<N>` from `tapir_find`. Omit for the whole viewport. |
+| `ref` | string | no | Capture only this widget, by [ref or selector](#the-ref-parameter). Omit for the whole viewport. |
 | `rect` | string | no | Sub-rect `"x,y,w,h"` in logical pixels, relative to the ref's top-left. Requires `ref`. |
 
 Reach for `ref` whenever the question is about one component. A full-screen capture of a
@@ -1306,6 +1404,8 @@ meaningless without the widget it is relative to.
 ### Returns
 
 Success: `{ format: "<jpeg|png>", base64: "<base64>", width: <int>, height: <int> }`.
+`width` and `height` are image pixels, two per logical pixel whatever the device pixel
+ratio.
 
 A hidden or minimised desktop window is woken before the capture, so the image is a fresh
 frame and not the last cached one; the response then carries `framesForced: true`. The CLI
@@ -1342,7 +1442,7 @@ ancestor of the widget identified by `ref`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | no | Widget ref (`e<N>`) inside the target Scrollable. Without it the first Scrollable found is scrolled. |
+| `ref` | string | no | [Ref or selector](#the-ref-parameter) of a widget inside the target Scrollable, or of the list itself. Without it the first Scrollable found is scrolled. |
 | `direction` | string | no | `up`, `down`, `left`, `right`. Default `down`. |
 | `pixels` | number | no | Logical pixels to scroll. Default `300`. |
 | `dx` | number | no | Horizontal delta in logical pixels (positive = right). Overrides `direction` / `pixels`. |
@@ -1358,6 +1458,9 @@ scroll offset moved; with `intoView` and no `Scrollable` around the ref, or a li
 its edge, it is `false` and `effect.changed` is `false` (a delta scroll with no laid-out
 `Scrollable` at all returns a not-found error). A delta is clamped to the scroll extents. Re-snap after; off-screen widgets gain refs only
 once Flutter builds them.
+
+Error: a `ref` that names no live widget (`not_found`, or `stale` for an `e<N>` whose widget
+is gone). Nothing scrolls; only a call without `ref` falls to the first Scrollable.
 
 ### Example call
 
@@ -1381,7 +1484,7 @@ passed as a string, so the tool suits a dropdown whose value type is `String`.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Ref (`e<N>`) of the select element. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the select element. |
 | `value` | string | yes | Value handed to `onChanged`. |
 
 ### Returns
@@ -1391,7 +1494,8 @@ the `selected` block (`verified`, `value`) that reports what the dropdown holds 
 settle, so a parent that refuses the change reads `verified: false`. Re-snap after;
 downstream widgets may re-render.
 
-Error: no selectable widget found (a `not found` error with candidate refs).
+Error: no selectable widget at or below the ref, or a `ref` that names no live widget
+(`not_found`, or `stale` for an `e<N>` whose widget is gone). No dropdown changes.
 
 ### Example call
 
@@ -1443,7 +1547,7 @@ the control. A state that already equals `value` taps nothing, so the gate does 
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Ref (`e<N>`) of the checkbox, switch or radio, or of a node around or above one. |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the checkbox, switch or radio, or of a node around or above one. |
 | `value` | string | yes | `"true"` or `"false"` (target checked state). The extension also reads `"1"` and `"0"` (the CLI passes `--value` through as given); any other text is refused as `invalid_param`, since reading it as true would tick a box for `"flase"`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1478,6 +1582,46 @@ exit 0. The command takes the two gate inputs as `--[no-]checkStable` and
 
 ```json
 { "name": "tapir_set_checkbox", "arguments": { "ref": "e4", "value": "true" } }
+```
+
+---
+
+<a name="tapir_settle"></a>
+## tapir_settle
+
+Dispatch: `ext.tapir.settle`
+
+Wait until the running app stops drawing frames. For a change whose text is not known: when it
+is, use `until` on the action or [`tapir_wait_for`](#tapir_wait_for). Samples every 100 ms until
+no frame is scheduled and no transient callback runs for 300 ms. On iOS a focused text field
+animates its caret for as long as it has focus, so that one callback does not count; a second
+animation beside it does.
+
+It watches frames only: a request in flight or a timer can still change the screen.
+`tapir_wait_for_network_idle` is the wait for requests.
+
+### Input schema
+
+| Parameter | Type | Required | Description |
+|:---|:---|:---|:---|
+| `timeoutMs` | integer | no | Timeout in milliseconds. Default `3000`; a value that is not an integer takes the default. A quiet window that is open at the deadline is allowed to finish, up to 300 ms late. |
+
+### Returns
+
+`{ settled: <bool>, elapsedMs: <int>, networkObserved: false, reason?: <string> }`.
+`networkObserved` is always `false`. Not settling is a normal result, not an MCP error, so check
+`settled` (the CLI, `tapir:settle`, exits 1 in that case). `reason` is present when `settled` is
+false:
+
+| `reason` | Meaning |
+|:---|:---|
+| `animation still running` | A frame or animation was still pending at the deadline; an endless spinner never settles. |
+| `frames disabled` | The app draws no frames (hidden and not woken: web, a `detached` app, `TAPIR_FORCE_FRAMES=false`), so it only looks still. Read first. |
+
+### Example call
+
+```json
+{ "name": "tapir_settle", "arguments": { "timeoutMs": 5000 } }
 ```
 
 ---
@@ -1531,10 +1675,22 @@ document where each node is annotated with a `[ref=e<N>]` token, its role, label
 bounds, optional `overflow: true` and `typeable: true` sub-lines, and any enricher-contributed
 indented lines.
 
+A node with no label of its own is named by its tooltip, in the tree, in `grep` and on the
+parked-focus line; a non-interactive node with only a tooltip prints as
+`- text "<tooltip>"`. Right after the ref a checkbox or radio shows `[checked]`,
+`[unchecked]` or `[mixed]` (a radio prints the role `checkbox`) and a switch `[on]` or
+`[off]`; `snapshot: "diff"` lists a flipped state as a changed line.
+
 A ref line may end with ` [offscreen]` (the widget lies outside the viewport) and/or
 ` [occluded]` (a hit test at its centre reaches something painted above it), after
-`[ref=e<N>]`. Both are absent on a healthy screen. An offscreen node is never probed for
+`[ref=e<N>]` and any state marker. Both are absent on a healthy screen. An offscreen node is never probed for
 occlusion, and a node with no area carries neither marker.
+
+The ref that holds primary focus is marked ` [focused]`, before those two. While the app is
+inactive on desktop or web Flutter parks focus, so no ref is marked and the document starts
+with a comment line naming the node instead:
+`# parked focus: "Email" (a key press gives it back)`. A `within` or `grep` read leaves the
+line out, and so does an app where no widget had focus.
 
 A merged node whose centre is not on its own control also gets an indented
 `tapOwner: {"x":..,"y":..,"w":..,"h":..}` sub-line (the control's rect); a `tapir_tap` on that
@@ -1587,27 +1743,30 @@ detached render objects). A button whose host rebuilt it into a shifted slot bet
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `snapshot` | string | no | Post-tap snapshot: `full` (the default), `diff` or `none`. `diff` returns only the lines the tap changed since your last unfiltered snapshot (a `tapir_snap` or an earlier action): a changed row is `- <old line>` then `+ <new line>`, an added row `+ `, a removed row `- `, then a `(K of N lines changed)` footer, and the payload adds `snapshotMode: "diff"`. With no baseline yet the full text comes back. A filtered `tapir_snap` (`grep`, `within`, `depth`, `interactiveOnly`) never records the baseline, and a hot restart clears it. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
 | `retarget` | boolean | no | Default `true`: a tap on a merged boundary goes to its one labelled control. `false` taps the boundary centre. |
-| `until` | string | no | After the tap settles, poll the live element tree for a `Text` equal to this value (up to `untilTimeoutMs`) and add an `untilMatched` boolean. Confirms a navigation / state change in one call. Default off, which keeps the response shape unchanged. |
-| `untilTimeoutMs` | integer | no | Poll ceiling for `until`, in milliseconds. Default `3000`. |
+| `until` | string | no | After the tap, wait for a `Text` equal to this value on the active route; a covered route and an `Offstage` subtree do not count. Adds `untilMatched` and `alreadyPresent`. An empty value counts as not given. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
 Success: `{ ref: "<ref>", effect: {kind: "treeChanged", changed: bool} }`. The `effect`
 block is always present: `changed` is true when a measured field differed after the tap
-(the label, value, enabled and checked flags of the target's own semantics subtree, and its
+(the label, value, enabled, checked and toggled flags of the target's own semantics subtree, and its
 enclosing route name), false on no measured change; any other semantics property is not
 compared. `routeChanged: true` is added when the top route of the root navigator, or of the
 navigator holding the tapped widget, changed (a dialog, sheet, menu, or a pushed or popped
 page), which `changed` does not see; it is absent otherwise, and both can be true together. A route on a different nested navigator or a change elsewhere on
-the page is covered by neither: check with `tapir_snap` or `tapir_get_routes`. With `until` set
-the response also carries `untilMatched: true|false` (true when the expected text appeared
-within the window).
+the page is covered by neither: check with `tapir_snap` or `tapir_get_routes`.
+
+With `until` set the response also carries `untilMatched` (the text was found in time) and
+`alreadyPresent` (it was on screen before the tap, so a match proves nothing). The snapshot is
+taken after the wait. `untilMatched: false` is not an error result: the tap was sent and the text
+did not appear, so take a snapshot instead of tapping again.
 
 **A merge boundary taps its own control.** A tap at the centre of a `MergeSemantics`
 boundary can land on another handler (a full-frame stage) while the gate still says
@@ -1654,7 +1813,7 @@ paragraph.
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | Widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the widget. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
@@ -1685,7 +1844,7 @@ append).
 
 | Parameter | Type | Required | Description |
 |:---|:---|:---|:---|
-| `ref` | string | yes | TextField widget ref (`e<N>`). |
+| `ref` | string | yes | [Ref or selector](#the-ref-parameter) of the text field. |
 | `text` | string | yes | Text to enter. Pass empty string to clear. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed post-action snapshot. Default `true`. |

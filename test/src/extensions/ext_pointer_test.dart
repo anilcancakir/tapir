@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 
@@ -920,6 +921,215 @@ void main() {
         expect(RefRegistry.lookup(ref), same(before));
       },
     );
+  });
+
+  group('selectors as a ref', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    for (final String ref in <String>['text=Row 11', 'key=row-11']) {
+      testWidgets('$ref scrolls a built row into view and taps it', (
+        WidgetTester tester,
+      ) async {
+        _useSmallView(tester);
+        int? tapped;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: <Widget>[
+                  for (int i = 0; i < 40; i++)
+                    SizedBox(
+                      height: 60,
+                      child: TextButton(
+                        key: Key('row-$i'),
+                        onPressed: () => tapped = i,
+                        child: Text('Row $i'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(
+          tester
+              .getTopLeft(find.byKey(const Key('row-11'), skipOffstage: false))
+              .dy,
+          greaterThanOrEqualTo(600),
+          reason: 'the row is built but below the viewport',
+        );
+
+        final ServiceExtensionResponse response = await _pumpTap(tester, ref);
+
+        expect(response.errorDetail, isNull);
+        expect(tapped, 11);
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect(decoded['ref'], ref);
+        expect(activeRefTokens(), isEmpty);
+      });
+    }
+
+    testWidgets('an ambiguous selector is refused and taps nothing', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      int taps = 0;
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{
+          const ValueKey<String>('a'): () => taps++,
+          const ValueKey<String>('b'): () => taps++,
+        }),
+      );
+
+      final ServiceExtensionResponse response = await _pumpTap(
+        tester,
+        'text=Save',
+      );
+
+      final Map<String, dynamic> envelope = parseEnvelopeFromErrorDetail(
+        response.errorDetail!,
+      )!;
+      expect(envelope['type'], 'refused');
+      expect(envelope['widget_path'], 'text=Save');
+      expect(taps, 0);
+    });
+
+    testWidgets('a bad selector is the caller\'s mistake; a miss suggests', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{const ValueKey<String>('a'): () {}}),
+      );
+      Future<Map<String, dynamic>> envelopeOf(String ref) async =>
+          parseEnvelopeFromErrorDetail(
+            (await _pumpTap(tester, ref)).errorDetail!,
+          )!;
+
+      expect((await envelopeOf('text='))['type'], 'invalid_param');
+      expect((await envelopeOf('foo=bar'))['type'], 'invalid_param');
+      final Map<String, dynamic> miss = await envelopeOf('text=Sav');
+      expect(miss['type'], 'not_found');
+      expect(miss['suggestions'], contains('Save'));
+    });
+
+    testWidgets('a disabled control named by key is refused as disabled', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: ElevatedButton(
+              key: Key('save'),
+              onPressed: null,
+              child: Text('Save'),
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        (await _pumpTap(tester, 'key=save')).errorDetail,
+        contains('not enabled'),
+      );
+    });
+
+    testWidgets('a match under a dialog is refused as obscured', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _routeButtonScreen(
+          (BuildContext context) => showDialog<void>(
+            context: context,
+            builder: (BuildContext context) =>
+                const AlertDialog(title: Text('Hello')),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pumpAndSettle();
+
+      expect(
+        (await _pumpTap(tester, 'text=Open')).errorDetail,
+        contains('obscured by other widget'),
+      );
+    });
+
+    testWidgets('drag resolves both ends', (WidgetTester tester) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        _saveScreen(<Key, VoidCallback>{
+          const ValueKey<String>('a'): () {},
+          const ValueKey<String>('b'): () {},
+        }),
+      );
+
+      final Future<ServiceExtensionResponse> future = tapirDragHandler(
+        'ext.tapir.drag',
+        const <String, String>{
+          'startRef': 'key=a',
+          'endRef': 'key=b',
+          'includeSnapshot': 'false',
+        },
+      );
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final Map<String, dynamic> decoded =
+          jsonDecode((await future).result!) as Map<String, dynamic>;
+
+      expect(decoded['startRef'], 'key=a');
+      expect(decoded['endRef'], 'key=b');
+    });
+
+    for (final MapEntry<
+          String,
+          Future<ServiceExtensionResponse> Function(String, Map<String, String>)
+        >
+        verb
+        in <
+              String,
+              Future<ServiceExtensionResponse> Function(
+                String,
+                Map<String, String>,
+              )
+            >{
+              'hover': tapirHoverHandler,
+              'drag': (String method, Map<String, String> params) =>
+                  tapirDragHandler(method, <String, String>{
+                    'startRef': params['ref']!,
+                    'dy': '10',
+                  }),
+              'double_click': tapirDoubleClickHandler,
+              'right_click': tapirRightClickHandler,
+              'triple_click': tapirTripleClickHandler,
+            }
+            .entries) {
+      testWidgets('${verb.key} refuses an ambiguous selector too', (
+        WidgetTester tester,
+      ) async {
+        await tester.pumpWidget(
+          _saveScreen(<Key, VoidCallback>{
+            const ValueKey<String>('a'): () {},
+            const ValueKey<String>('b'): () {},
+          }),
+        );
+
+        final ServiceExtensionResponse response = await verb.value(
+          'ext.tapir.${verb.key}',
+          const <String, String>{'ref': 'text=Save'},
+        );
+
+        expect(
+          parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+          'refused',
+        );
+      });
+    }
   });
 
   group('registerPointerExtensions', () {
@@ -1861,6 +2071,54 @@ void main() {
       expect(effect['changed'], isTrue);
     });
 
+    testWidgets('(d) reports changed:true when a tap flips a switch', (
+      WidgetTester tester,
+    ) async {
+      bool on = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (BuildContext context, StateSetter setState) {
+                  return Switch(
+                    value: on,
+                    onChanged: (bool value) => setState(() => on = value),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Element target = tester.element(find.byType(Switch));
+      final RenderBox box = target.renderObject! as RenderBox;
+      final String ref = RefRegistry.register(
+        rect: box.localToGlobal(Offset.zero) & box.size,
+        element: target,
+        groupId: 'g',
+        isTextField: false,
+        node: tester.getSemantics(find.byType(Switch)),
+      );
+
+      final future = tapirTapHandler('ext.tapir.tap', <String, String>{
+        'ref': ref,
+        'includeSnapshot': 'false',
+        'checkStable': 'false',
+        'checkReceivesEvents': 'false',
+      });
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.pump();
+      final response = await future;
+
+      expect(on, isTrue);
+      final Map<String, dynamic> decoded =
+          jsonDecode(response.result!) as Map<String, dynamic>;
+      expect(decoded['effect'], containsPair('changed', isTrue));
+    });
+
     // -------------------------------------------------------------------------
     // (d) effect.changed is false when nothing changes (inert button).
     // -------------------------------------------------------------------------
@@ -2199,6 +2457,147 @@ void main() {
         expect(decoded['untilMatched'], isFalse);
       },
     );
+
+    Future<Map<String, dynamic>> tapUntil(
+      WidgetTester tester,
+      Finder target,
+      Map<String, String> params,
+    ) async {
+      final String ref = registerRefForTesting(
+        rect: tester.getRect(target),
+        element: tester.element(target),
+        groupId: 'g',
+        isTextField: false,
+      );
+      final future = tapirTapHandler('ext.tapir.tap', <String, String>{
+        'ref': ref,
+        'checkStable': 'false',
+        'checkReceivesEvents': 'false',
+        'includeSnapshot': 'false',
+        'untilTimeoutMs': '500',
+        ...params,
+      });
+      for (int i = 0; i < 24; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      return jsonDecode((await future).result!) as Map<String, dynamic>;
+    }
+
+    testWidgets('alreadyPresent tells a text the tap added from one that was '
+        'there', (WidgetTester tester) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      final Map<String, dynamic> first = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!'},
+      );
+      final Map<String, dynamic> second = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!'},
+      );
+
+      expect(first['untilMatched'], isTrue);
+      expect(first['alreadyPresent'], isFalse);
+      expect(second['untilMatched'], isTrue);
+      expect(second['alreadyPresent'], isTrue);
+    });
+
+    testWidgets('without until, or with an empty one, neither key is there', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      for (final Map<String, String> params in <Map<String, String>>[
+        const <String, String>{},
+        const <String, String>{'until': ''},
+      ]) {
+        final Map<String, dynamic> decoded = await tapUntil(
+          tester,
+          find.byType(ElevatedButton),
+          params,
+        );
+
+        expect(decoded, isNot(contains('untilMatched')));
+        expect(decoded, isNot(contains('alreadyPresent')));
+      }
+    });
+
+    testWidgets('a text on a covered route is no match', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('Saved'))),
+      );
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () {},
+                    child: const Text('noop'),
+                  ),
+                ),
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Saved'},
+      );
+
+      expect(decoded['alreadyPresent'], isFalse);
+      expect(decoded['untilMatched'], isFalse);
+    });
+
+    testWidgets('the snapshot is taken after the wait', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      resetSnapshotBaselineForTesting();
+      addTearDown(resetSnapshotBaselineForTesting);
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _RevealOnTap(delay: const Duration(milliseconds: 300)),
+        ),
+      );
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!', 'includeSnapshot': 'true'},
+      );
+
+      expect(decoded['untilMatched'], isTrue);
+      expect(decoded['snapshot'], contains('Revealed!'));
+      semantics.dispose();
+    });
+
+    testWidgets('a text on screen when the time is up is not a miss', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!', 'untilTimeoutMs': '0'},
+      );
+
+      expect(decoded['untilMatched'], isTrue);
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -3236,12 +3635,19 @@ class _CounterState extends State<_Counter> {
 /// Minimal widget whose button reveals a "Revealed!" Text on tap. Used by the
 /// `--until` success test.
 class _RevealOnTap extends StatefulWidget {
+  const _RevealOnTap({this.delay = Duration.zero});
+
+  /// How long after the tap the text shows; zero is the same frame.
+  final Duration delay;
+
   @override
   State<_RevealOnTap> createState() => _RevealOnTapState();
 }
 
 class _RevealOnTapState extends State<_RevealOnTap> {
   bool _revealed = false;
+
+  void _reveal() => setState(() => _revealed = true);
 
   @override
   Widget build(BuildContext context) {
@@ -3251,7 +3657,9 @@ class _RevealOnTapState extends State<_RevealOnTap> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             ElevatedButton(
-              onPressed: () => setState(() => _revealed = true),
+              onPressed: () => widget.delay == Duration.zero
+                  ? _reveal()
+                  : Timer(widget.delay, _reveal),
               child: const Text('reveal'),
             ),
             if (_revealed) const Text('Revealed!'),

@@ -63,6 +63,36 @@ void main() {
       expect(ctx.lastMethod, isNull);
     });
 
+    test('--find names the field while --text stays the value', () async {
+      final parser = ArgParser();
+      TapirFillCommand().configure(parser);
+      final ctx = _StubContext(
+        input: ArgvInput.parse(parser, ['--find=Email', '--text=a@b.c']),
+        output: BufferedOutput(),
+      );
+
+      final exit = await TapirFillCommand().handle(ctx);
+
+      expect(exit, equals(0));
+      expect(ctx.lastMethod, equals('ext.tapir.fill'));
+      expect(ctx.lastParams, containsPair('ref', 'text=Email'));
+      expect(ctx.lastParams, containsPair('text', 'a@b.c'));
+    });
+
+    test('--ref beside --find is refused without a call', () async {
+      final output = BufferedOutput();
+      final ctx = _StubContext(
+        input: MapInput(const {'ref': 'e1', 'find': 'Save', 'text': 'x'}),
+        output: output,
+      );
+
+      final exit = await TapirFillCommand().handle(ctx);
+
+      expect(exit, equals(1));
+      expect(ctx.lastMethod, isNull);
+      expect(output.content, contains('--find-key'));
+    });
+
     group('.handle() outcome summary', () {
       test(
         'unverified effect prints what the field holds and exits 1',
@@ -173,6 +203,58 @@ void main() {
           expect(output.content, isNot(contains('[ERROR]')));
         },
       );
+    });
+
+    group('--until', () {
+      const Map<String, dynamic> verified = {
+        'effect': {'kind': 'text', 'verified': true, 'value': 'hello'},
+      };
+      const Map<String, dynamic> unverified = {
+        'effect': {'kind': 'text', 'verified': false, 'value': 'hel'},
+      };
+
+      Future<(int, String)> fill(
+        Map<String, dynamic> response, {
+        bool json = false,
+      }) async {
+        final output = BufferedOutput();
+        final ctx = _StubContext(
+          input: MapInput({
+            'ref': 'e5',
+            'text': 'hello',
+            'until': 'Looks good',
+            'untilTimeoutMs': '800',
+            'json': json,
+          }),
+          output: output,
+          response: response,
+        );
+        final exit = await TapirFillCommand().handle(ctx);
+        expect(ctx.lastParams, containsPair('until', 'Looks good'));
+        expect(ctx.lastParams, containsPair('untilTimeoutMs', '800'));
+        return (exit, output.content);
+      }
+
+      test('a hit exits 0 and a miss exits 1 after the summary', () async {
+        final hit = await fill(const {...verified, 'untilMatched': true});
+        final miss = await fill(const {...verified, 'untilMatched': false});
+
+        expect(hit.$1, equals(0));
+        expect(hit.$2, contains('Filled e5'));
+        expect(miss.$1, equals(1));
+        expect(miss.$2, contains('fill done, but "Looks good" did not appear'));
+      });
+
+      test('an unverified fill keeps its own error alone', () async {
+        for (final bool json in [false, true]) {
+          final (exit, content) = await fill(unverified, json: json);
+
+          expect(exit, equals(1));
+          expect(content, contains('Fill not verified: e5 holds "hel"'));
+          expect(content, isNot(contains('did not appear')));
+          expect(content, isNot(contains('older tapir')));
+        }
+      });
     });
 
     test(

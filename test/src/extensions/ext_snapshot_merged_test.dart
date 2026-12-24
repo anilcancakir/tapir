@@ -203,6 +203,29 @@ void main() {
       }
     });
 
+    testWidgets('a switch merged into its tile shows its state on the line', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SwitchListTile(
+              title: const Text('Sync'),
+              value: true,
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      final String snapshot = (await tapirSnapBuild())['snapshot'] as String;
+
+      expect(
+        _linesWith(snapshot, '[ref=').single,
+        matches(r'- button "Sync" \[ref=e\d+\] \[on\]$'),
+      );
+    });
+
     testWidgets('the surviving ref still taps the control', (
       WidgetTester tester,
     ) async {

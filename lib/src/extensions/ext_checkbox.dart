@@ -125,8 +125,8 @@ Future<developer.ServiceExtensionResponse> tapirSetCheckboxHandler(
   final RefEntry? entry;
   try {
     entry = resolveRefForAction(ref);
-  } on TapirStaleHandleException catch (e) {
-    return tapirError(e.message, TapirErrorEnvelope.stale(ref));
+  } on TapirTargetException catch (e) {
+    return tapirTargetError(e);
   }
   if (entry == null) {
     return tapirError(

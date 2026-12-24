@@ -1084,12 +1084,18 @@ final class _CampaignRun {
   }
 
   /// dowel start's options, typed as its `handle` casts them.
+  ///
+  /// `headless` and `background` are sent as false: an explicit value beats
+  /// `DOWEL_HEADLESS` and `DOWEL_BACKGROUND` in the environment, and an app
+  /// without a window in front measures differently.
   Map<String, dynamic> _startOptions(String target) => <String, dynamic>{
     'device': target,
     if (platform == PerfPlatform.chrome) 'cdp-port': cdpPort,
     // `--profile` on a device (dowel passes it on no browser target).
     'profile-static': platform != PerfPlatform.chrome,
     'flutter-arg': <String>[],
+    'headless': false,
+    'background': false,
   };
 
   /// tapir:perf_run's options. Its own `--json` stays off: what it prints is

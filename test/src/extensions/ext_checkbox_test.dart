@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:tapir/src/extensions/ext_checkbox.dart';
 import 'package:tapir/src/ref_registry.dart';
+import 'package:tapir/src/utils/error_envelope.dart';
 
 /// `testWidgets` with the Semantics tree switched on: set_checkbox reads the
 /// checked state from it, as it does in a running app where a snapshot has
@@ -33,6 +34,78 @@ void main() {
 
   group('tapirSetCheckboxHandler', () {
     setUp(RefRegistry.resetForTesting);
+
+    for (final String ref in <String>['text=Dark mode', 'key=dark']) {
+      _testWithSemantics('$ref toggles the switch it names', (
+        WidgetTester tester,
+      ) async {
+        bool dark = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) => Scaffold(
+                appBar: AppBar(title: const Text('Dark mode')),
+                body: SwitchListTile(
+                  key: const Key('dark'),
+                  title: const Text('Dark mode'),
+                  value: dark,
+                  onChanged: (bool v) => setState(() => dark = v),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final developer.ServiceExtensionResponse response = await _drive(
+          tester,
+          tapirSetCheckboxHandler('ext.tapir.set_checkbox', <String, String>{
+            'ref': ref,
+            'value': 'true',
+          }),
+        );
+
+        expect(response.errorDetail, isNull);
+        expect(dark, isTrue);
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        expect(decoded['ref'], ref);
+        expect((decoded['effect'] as Map<String, dynamic>)['verified'], isTrue);
+      });
+    }
+
+    _testWithSemantics('an ambiguous selector is refused, toggling nothing', (
+      WidgetTester tester,
+    ) async {
+      int changes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                for (int i = 0; i < 2; i++)
+                  SwitchListTile(
+                    title: const Text('Dark mode'),
+                    value: false,
+                    onChanged: (_) => changes++,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final developer.ServiceExtensionResponse response =
+          await tapirSetCheckboxHandler(
+            'ext.tapir.set_checkbox',
+            const <String, String>{'ref': 'text=Dark mode', 'value': 'true'},
+          );
+
+      expect(
+        parseEnvelopeFromErrorDetail(response.errorDetail!)!['type'],
+        'refused',
+      );
+      expect(changes, 0);
+    });
 
     // -------------------------------------------------------------------------
     // (a) set-true-on-false — checkbox starts unchecked, toggled to checked.

@@ -22,6 +22,8 @@ Every `tapir_*` tool `TapirDowelProvider.mcpTools()` registers: parameters, retu
 
 The MCP server is dowel's (`./bin/dowel mcp:serve` or `dart run tapir mcp:serve`, client key `dowel`). Most tools call an `ext.tapir.*` extension inside the app isolate. `tapir_run`, `tapir_hot_reload_and_snap`, `tapir_perf_run`, `tapir_perf_compare`, `tapir_perf_trace`, `tapir_resize_viewport` and `tapir_device_profile` run a `dowel:tapir:*` command in the server's process instead.
 
+Every `ref` below (and `startRef` / `endRef` of `tapir_drag`) also takes `text=<label>` or `key=<value>` (a control with no label answers to its tooltip), so a known control needs no snapshot; no match or an ambiguous one is refused and nothing is acted on. See "Selectors in place of a ref" in `actionability-and-refs.md`.
+
 Every schema is closed (`additionalProperties: false`): an argument a tool does not list is refused with `Additional property "..." is not allowed`. A few knobs exist only on the CLI or for the perf runner (`tapir:resize_viewport --hold`, screenshot `geometry`, coordinate taps); do not send them over MCP.
 
 An error is a JSON string with the human message and a machine envelope:
@@ -59,7 +61,7 @@ The `snapshot` parameter (`full`, `diff`, `none`) overrides `includeSnapshot` on
 | `grep` | string | none | Nodes whose label or value match the regex, plus their ancestors; an invalid regex is matched as text and the payload adds `grepLiteral: true` |
 | `includeEnrichers` | boolean | false | Magic, Wind and custom enricher lines under each ref |
 
-Returns `{ snapshot: "<yaml>", groupId }`. A node line is `- <role> "<label>" [ref=eN]`, roles `textbox`, `checkbox`, `link`, `heading`, `image`, `button`. A label or value prints escaped (`\n`, `\r`, `\"`, `\\`) so a node is one line, while `tapir_find`, `tapir_wait_for` and `grep` match the raw text: undo the escapes of a label copied from here before passing it on. It may end with ` [offscreen]` or ` [occluded]`, and carry sub-lines `overflow: true` (inside an overflowing ancestor), `typeable: true` (the node `tapir_type` writes to when a field has two nested `textbox` nodes) and `tapOwner: {"x":..,"y":..,"w":..,"h":..}` (a merged boundary's own control). A `MergeSemantics` control is one line on its boundary. When non-fatal render errors were captured the payload adds `renderErrors: {count, recent: [{type, message}], hint}`.
+Returns `{ snapshot: "<yaml>", groupId }`. A node line is `- <role> "<label>" [ref=eN]`, roles `textbox`, `checkbox`, `link`, `heading`, `image`, `button`. A label or value prints escaped (`\n`, `\r`, `\"`, `\\`) so a node is one line, while `tapir_find`, `tapir_wait_for` and `grep` match the raw text: undo the escapes of a label copied from here before passing it on. A node with no label of its own is named by its tooltip (also for `grep` and the parked-focus line); a non-interactive one prints `- text "<tooltip>"`. After the ref a checkbox or radio shows `[checked]`, `[unchecked]` or `[mixed]` (a radio prints the role `checkbox`) and a switch `[on]` or `[off]`, and `snapshot: "diff"` lists a flipped state as a changed line. The line may end with ` [focused]` (primary focus), ` [offscreen]` or ` [occluded]`, after the state; in an inactive app no ref is focused and the first line is `# parked focus: "Email" (a key press gives it back)`, except on a `within` or `grep` read. It may carry sub-lines `overflow: true` (inside an overflowing ancestor), `typeable: true` (the node `tapir_type` writes to when a field has two nested `textbox` nodes) and `tapOwner: {"x":..,"y":..,"w":..,"h":..}` (a merged boundary's own control). A `MergeSemantics` control is one line on its boundary. When non-fatal render errors were captured the payload adds `renderErrors: {count, recent: [{type, message}], hint}`.
 
 ### tapir_observe
 
@@ -70,18 +72,18 @@ Returns `{ snapshot: "<yaml>", groupId }`. A node line is `- <role> "<label>" [r
 | `limit` | integer | 50 | Candidate cap |
 | `includeEnrichers` | string | `"true"` | `"true"` (`magicFormField`, `magicRoute`, `magicGateResult`, `wind.breakpoint`, `wind.states`), `"false"`, or `"full"` |
 
-Returns `{ candidates: [{ ref, role, label, value, bounds, isEnabled, isVisible, inViewport, occluded, tapOwner?, ...enricher fields }] }`. Each `ref` is a `q<N>`; a labelled candidate also carries its position among same-label nodes, so rows offering one action stay distinct while the list is unchanged; after a same-label row is added or removed the handle selects a neighbour and the action still succeeds, so observe again. An unlabelled candidate has no position: its handle matches its value text (and can land on another control with the same text), and one with no value is stale at once, so use a snapshot ref or a `key` for those. A long list can exceed `limit`; narrow with `roles`.
+Returns `{ candidates: [{ ref, role, label, value, state?, bounds, isEnabled, isVisible, inViewport, occluded, tapOwner?, ...enricher fields }] }`. `label` is the tooltip when the node has no label; `state` (`checked`, `unchecked`, `mixed`, `on`, `off`) is present on a checkbox, radio or switch only. Each `ref` is a `q<N>`; a labelled candidate also carries its position among same-label nodes, so rows offering one action stay distinct while the list is unchanged; after a same-label row is added or removed the handle selects a neighbour and the action still succeeds, so observe again. An unlabelled candidate has no position: its handle matches its value text (and can land on another control with the same text), and one with no value is stale at once, so use a snapshot ref or a `key` for those. A long list can exceed `limit`; narrow with `roles`.
 
 ### tapir_screenshot
 
 | Param | Type | Default | Note |
 |:---|:---|:---|:---|
-| `ref` | string | whole viewport | Capture only this widget (`e<N>` or `q<N>`) |
+| `ref` | string | whole viewport | Capture only this widget (`e<N>`, `q<N>` or a selector) |
 | `rect` | string | ref bounds | `"x,y,w,h"` relative to the ref; without `ref` it is an error |
 | `format` | string | `jpeg` | `jpeg` or `png` |
 | `quality` | integer | 70 | JPEG quality |
 
-Returns `{ format, base64, width, height }`. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
+Returns `{ format, base64, width, height }`; the image is two pixels per logical pixel, whatever the device pixel ratio. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
 
 ## Find
 
@@ -95,7 +97,7 @@ Returns `{ format, base64, width, height }`. Prefer `ref`: a full tall page cost
 | `key` | string | A widget `Key`; for a `ValueKey` pass the value's `toString()` |
 | `within` | string | `e<N>` of the region to search; stored in the handle, so the scope survives every re-resolve |
 
-At least one of the first four; `within` alone is refused. Predicates are not all intersected: the resolver takes the first of these that is set and ignores the others except as noted. `key` wins (a `text` beside it must also appear in a `Text` below the widget; `semanticsLabel` and `contains` are ignored); then `semanticsLabel` (exact label; `text` and `contains` are ignored); then `text`; then `contains`. `within` bounds whichever one applies. When `semanticsLabel` or `text` meets several nodes with that label, the first interactive one wins, and the first in tree order only when none is. Returns `{ ref: "q<N>", matched: true, matchCount, diagnostic? }`, or `{ ref: null, matched: false, diagnostic? }` (the diagnostic names a scope that no longer resolves). `diagnostic` appears when `matchCount > 1`: the handle points at the first match, so narrow the predicate.
+For `text`, `contains` and `semanticsLabel` a node with no label of its own answers to its tooltip. At least one of the first four; `within` alone is refused. Predicates are not all intersected: the resolver takes the first of these that is set and ignores the others except as noted. `key` wins (a `text` beside it must also appear in a `Text` below the widget; `semanticsLabel` and `contains` are ignored); then `semanticsLabel` (exact label; `text` and `contains` are ignored); then `text`; then `contains`. `within` bounds whichever one applies. When `semanticsLabel` or `text` meets several nodes with that label, the first interactive one wins, and the first in tree order only when none is. Returns `{ ref: "q<N>", matched: true, matchCount, diagnostic? }`, or `{ ref: null, matched: false, diagnostic? }` (the diagnostic names a scope that no longer resolves). `diagnostic` appears when `matchCount > 1`: the handle points at the first match, so narrow the predicate.
 
 ## Pointer: tap, double_click, right_click, triple_click, hover, drag
 
@@ -103,20 +105,22 @@ All run the actionability gate and accept `snapshot`, `includeSnapshot` (default
 
 | Tool | Params | Returns | Gesture |
 |:---|:---|:---|:---|
-| `tapir_tap` | `ref`, `retarget` (default true), `until`, `untilTimeoutMs` (default 3000) | `{ ref, effect: {kind: "treeChanged", changed, routeChanged?}, untilMatched?, retargeted?, tapPointOutsideOwner? }` | Down, 50ms, Up at the live centre, re-read after the gate |
+| `tapir_tap` | `ref`, `retarget` (default true), `until`, `untilTimeoutMs` (default 3000) | `{ ref, effect: {kind: "treeChanged", changed, routeChanged?}, untilMatched?, alreadyPresent?, retargeted?, tapPointOutsideOwner? }` | Down, 50ms, Up at the live centre, re-read after the gate |
 | `tapir_double_click` | `ref` | `{ ref }` | Two taps about 100ms apart, one gate |
 | `tapir_right_click` | `ref` | `{ ref, button: "right" }` | Secondary mouse button |
 | `tapir_triple_click` | `ref` | `{ ref, clickCount: 3 }` | Three taps about 100ms apart |
 | `tapir_hover` | `ref` | `{ ref }` | Mouse hover at the centre; does nothing on a touch-only target |
 | `tapir_drag` | `startRef`, `endRef` | `{ startRef, endRef }` | Down, five moves 16ms apart, Up; both ends gated |
 
-`tapir_tap` on a merged boundary goes to its one labelled control and adds `retargeted: {from, to, ownerRect, centreHandled?}`; `centreHandled: true` means the centre has its own handler, and `retarget: false` taps the centre. When retargeting is unsafe (several candidates, the control covered or off screen) the tap stays at the centre and adds `tapPointOutsideOwner: {ownerRect, point}`. Only `tapir_tap` retargets. `until` polls the live tree for a `Text` equal to the value after the tap.
+`tapir_tap` on a merged boundary goes to its one labelled control and adds `retargeted: {from, to, ownerRect, centreHandled?}`; `centreHandled: true` means the centre has its own handler, and `retarget: false` taps the centre. When retargeting is unsafe (several candidates, the control covered or off screen) the tap stays at the centre and adds `tapPointOutsideOwner: {ownerRect, point}`. Only `tapir_tap` retargets.
+
+`until` and `untilTimeoutMs` (default 3000) work the same on `tapir_tap`, `tapir_fill`, `tapir_press_key` and `tapir_navigate`: after the action the call waits for a `Text` with exactly that data on the active route (covered routes and `Offstage` subtrees do not count, unlike `tapir_wait_for`), then takes the snapshot. The response adds `untilMatched` and `alreadyPresent`. `untilMatched: false` is not an error result: the action ran and the text did not come, so snapshot, do not repeat it. `alreadyPresent: true` means the text was there before the action, so a match proves nothing.
 
 ## Text and keys: fill, type, clear, press_key, focus, blur
 
 ### tapir_fill
 
-`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`. Focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate of its type step could not confirm the target.
+`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`, `until`, `untilTimeoutMs` (a write with `verified: false` does not wait and adds neither key). Gate, focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. A fill the gate refuses leaves the field's value as it was. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate could not confirm the target.
 
 `effect` is `{kind: "text", verified, value, target: {matchKind, label, rect}}`. `value` is read after the settle, so a formatter or echo that reverts the write gives `verified: false`. `matchKind` is `overlap`, `nearest` or `element`; on `nearest` the ref overlapped no field and the nearest one was written. A ref that is a button, checkbox, radio, switch, slider or link is refused with `ref eN is a <role>, not a text field`.
 
@@ -130,7 +134,7 @@ All run the actionability gate and accept `snapshot`, `includeSnapshot` (default
 
 ### tapir_press_key
 
-`key` (required), `modifiers`, `snapshot`, `includeSnapshot`. Not gated and not aimed at a ref: the key goes to the focused widget through the binding's key data path, so `Focus.onKeyEvent`, `Shortcuts` and `CallbackShortcuts` hear it. Keys: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`, or one letter or digit. `modifiers` is a list of `control` (or `ctrl`), `shift`, `alt`, `meta`, held before the key and released after it even when delivery throws; an unknown name fails before anything is pressed. Text goes through `tapir_type`, not key presses. Returns `{ ok: true, key }`.
+`key` (required), `modifiers`, `snapshot`, `includeSnapshot`, `until`, `untilTimeoutMs`. Not gated and not aimed at a ref: the key goes to the focused widget through the binding's key data path, so `Focus.onKeyEvent`, `Shortcuts` and `CallbackShortcuts` hear it. Keys: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`, or one letter or digit. `modifiers` is a list of `control` (or `ctrl`), `shift`, `alt`, `meta`, held before the key and released after it even when delivery throws; an unknown name fails before anything is pressed. Text goes through `tapir_type`, not key presses. The window need not be in front: focus parked by an inactive app is given back first, so never raise the window for a key. Returns `{ ok: true, key, focus: {node, restored}, consumed }`. `focus.node` is where the key went; a scope name or null there means no widget had focus, so focus one with `tapir_focus` and press again. `consumed: false` means no widget consumed the key, not that nothing happened (a shortcut can act without consuming it): read the snapshot. `consumed: null` means the key has not reached the focus tree yet.
 
 ### tapir_focus, tapir_blur
 
@@ -167,6 +171,10 @@ Not gated; a delta is a `jumpTo` clamped to the extents. Returns `{ scrolled, fi
 
 `text`, `textGone` or `expression` (one of them; with several the first in that order wins), `timeoutMs` (default 5000). Polls every 200ms for a `Text` with that exact data. `expression` is matched as text, not evaluated. Returns `{ matched: true, elapsedMs }`, or `{ matched: false, reason: "timeout" }` as a normal result, so check `matched`.
 
+### tapir_settle
+
+`timeoutMs` (default 3000; a value that is not an integer takes the default). For a change whose text you do not know: when you do, use `until` on the action or `tapir_wait_for`. Samples every 100 ms until no frame is scheduled and no animation runs for 300 ms; the caret of a focused iOS field does not count, a second animation beside it does. Returns `{ settled, elapsedMs, networkObserved: false, reason? }` as a normal result, so check `settled`. `reason` is `animation still running` (an endless spinner never settles) or `frames disabled` (the app is hidden and could not be woken, so it only looks still). It watches frames only: a request in flight or a timer can still change the screen. A quiet window open at the deadline is allowed to finish, up to 300 ms late.
+
 ### tapir_wait_for_network_idle
 
 `timeoutMs` (5000), `idleMs` (500, a window of consecutive zero samples), `pollIntervalMs` (200, minimum 100; a smaller value is an `invalid_param` error). Returns `{ matched: true, idleAchievedMs }`; a timeout is an error of type `timeout` whose message names `maxPending`. The in-flight count comes from `pendingHttpCountReader`, a function an app can replace with its own request counter or point at the separate `crumbs` package (`() => CrumbsStore.pendingHttpCount`, which sums the registered adapters' `pendingCount`; crumbs ships no adapter, `pendingCount` has no default body, `MagicHttpFacadeAdapter` from `magic_devtools` is one, and an interceptor that only calls `CrumbsStore.recordHttp` counts nothing). The count is zero unless an adapter or a reader the app installs reports one, so without that the call returns `matched: true` after `ceil(idleMs / pollIntervalMs)` consecutive zero samples (about `idleMs`, no traffic seen). The first sample already counts, so an `idleMs` no larger than `pollIntervalMs` matches on the first one, and a request that starts and finishes between two samples is not seen: a match means consecutive zero samples, not a confirmed contiguous idle window. `timeoutMs` is checked only after a poll sample that did not complete the window, so a window that completes at or after `timeoutMs` still returns `matched: true` (with the defaults, `timeoutMs: 300` matches at about 400 ms); a `timeout` error needs `timeoutMs` to run out before the window completes (with the defaults, `timeoutMs` of 200 or less). When nothing installs a reader or adapter, assume it always reports idle.
@@ -175,7 +183,7 @@ Not gated; a delta is a `jumpTo` clamped to the extents. Returns `{ scrolled, fi
 
 ### tapir_navigate
 
-`route` (required, starts with `/`), `snapshot`, `includeSnapshot` (default true). Dismisses open modals, then pushes through the registered `TapirNavigateAdapter` (on a Magic app, typically `MagicRoute.to`), else `Navigator.pushNamed`, else a route-information update every `Router` hears. Two frames later it reads the mounted Router: `{ navigated, route, exactPath, reason? }`. `navigated: true` covers a page under the route (`/monitors/7` for `/monitors`); `exactPath: true` only for the route itself; `navigated: false` carries `reason` (dropped or redirected). A Navigator 1.0 app has no Router to read, so a push that landed there also reports `navigated: false`: check with a snapshot. Refs from before the navigation are gone; re-snap.
+`route` (required, starts with `/`), `snapshot`, `includeSnapshot` (default true), `until`, `untilTimeoutMs`. Dismisses open modals, then pushes through the registered `TapirNavigateAdapter` (on a Magic app, typically `MagicRoute.to`), else `Navigator.pushNamed`, else a route-information update every `Router` hears. Two frames later it reads the mounted Router: `{ navigated, route, exactPath, reason? }`. `navigated: true` covers a page under the route (`/monitors/7` for `/monitors`); `exactPath: true` only for the route itself; `navigated: false` carries `reason` (dropped or redirected). A Navigator 1.0 app has no Router to read, so a push that landed there also reports `navigated: false`: name a text of the page in `until`, or check with a snapshot. Refs from before the navigation are gone; re-snap.
 
 ### tapir_navigate_back
 
@@ -197,13 +205,13 @@ No params. Returns `{ location, title, uri }`. `uri` is the mounted Router's loc
 
 ### tapir_exceptions
 
-`limit` (20), `since` (ISO 8601; only entries strictly after it), `clear` (empty tapir's buffer after the read). Returns `{ exceptions: [{ type, message, stackHead, library, fatal, time }], count }`, deduped and newest first; a layout overflow has `type: "overflow"`. Tapir keeps its own non-fatal `FlutterError` buffer and merges crumbs when wired. The buffer is cumulative: one boot-time fault rides along on every later read, so pass `clear: true` between routes or pin a `since`.
+`limit` (20), `since` (ISO 8601; only entries strictly after it), `clear` (empty tapir's buffer after the read). On `flutter-tester` an uncaught async error is listed with library `uncaught async error` instead of ending the app, unless the app set its own `PlatformDispatcher.onError` after `TapirPlugin.install()`. Returns `{ exceptions: [{ type, message, stackHead, library, fatal, time }], count }`, deduped and newest first; a layout overflow has `type: "overflow"`. Tapir keeps its own non-fatal `FlutterError` buffer and merges crumbs when wired. The buffer is cumulative: one boot-time fault rides along on every later read, so pass `clear: true` between routes or pin a `since`.
 
 ## App control
 
 ### tapir_evaluate
 
-`expression` (required). Over MCP, dowel's server answers the call itself with the VM Service `evaluate` RPC in the app's root library, so anything imported by `lib/main.dart` is in scope; an expression with `await` is wrapped in an async closure that the VM evaluates without waiting, so you get the `Future`, not its value. Returns `{ expression, result }`. A runtime exception, a compile error and a stale isolate (after a hot restart) come back as error results. A session started with `--cdp-port` cannot evaluate at all (dowel runs flutter on the `web-server` device, which has no VM Service `evaluate`): the call returns an error, and dowel 1.0.4 and newer says why in one line. Run `dowel stop`, then `dowel start --device=chrome` without `--cdp-port` to evaluate; that gives up the CDP-only commands. Use it for a one-off expression; `dowel_tinker { eval: "..." }` and `./bin/dowel tinker --eval="..."` evaluate the same way. The `ext.tapir.evaluate` extension is a debug-only sentinel that never evaluates by itself.
+`expression` (required). Over MCP, dowel's server answers the call itself with the VM Service `evaluate` RPC in the app's root library, so anything imported by `lib/main.dart` is in scope; an expression with `await` is wrapped in an async closure that the VM evaluates without waiting, so you get the `Future`, not its value. Returns `{ expression, result }`. A runtime exception, a compile error and a stale isolate (after a hot restart) come back as error results. A session started with `--cdp-port` cannot evaluate at all (dowel runs flutter on the `web-server` device, which has no VM Service `evaluate`): the call returns an error, and dowel 1.0.4 and newer says why in one line. Run `dowel stop`, then `dowel start --device=chrome` without `--cdp-port` to evaluate; that gives up what needs CDP in Chrome. Use it for a one-off expression; `dowel_tinker { eval: "..." }` and `./bin/dowel tinker --eval="..."` evaluate the same way. The `ext.tapir.evaluate` extension is a debug-only sentinel that never evaluates by itself.
 
 ### tapir_close_app
 
@@ -239,7 +247,7 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 ### tapir_run
 
-`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`); one that ends the app (`close_app`, `perf_run`) goes last.
+`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step whose `--until` text does not appear fails. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`); one that ends the app (`close_app`, `perf_run`) goes last.
 
 ### tapir_hot_reload_and_snap
 
@@ -247,8 +255,8 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 ### tapir_resize_viewport
 
-`width`, `height` (required unless `reset`), `dpr` (1.0), `mobile`, `touch`, `reset`. Sets a CDP viewport override on Chrome. Needs the session started with `--cdp-port`, otherwise `CDP not enabled`. The override ends when the call returns; `./bin/dowel tapir:resize_viewport ... --hold` in the background keeps it.
+`width`, `height` (required unless `reset`), `dpr` (1.0), `mobile`, `touch`, `reset`. On `flutter-tester` it sets the app's own size and pixel ratio, leaves the platform alone and stays, through a hot restart too, until `reset` or the end of the app; `mobile` and `touch` change nothing. On Chrome it sets a CDP viewport override, needs the session started with `--cdp-port` and ends when the call returns; `./bin/dowel tapir:resize_viewport ... --hold` in the background keeps it. Any other target answers `CDP not enabled`.
 
 ### tapir_device_profile
 
-`preset`, `list`, `reset`. Presets: `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. Sets viewport, pixel ratio, touch, user agent and window size; only the window size outlasts the call. Same CDP requirement as resize.
+`preset`, `list`, `reset`. Presets: `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. On `flutter-tester` a preset sets size, pixel ratio and target platform (iPhone and iPad iOS, Pixel android, desktop macOS), and they stay until `reset` or the end of the app. On Chrome it sets viewport, pixel ratio, touch, user agent and window size, only the window size outlasting the call; same CDP requirement as resize.

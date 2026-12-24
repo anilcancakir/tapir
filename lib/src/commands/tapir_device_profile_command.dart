@@ -2,6 +2,7 @@ import 'package:dowel/dowel.dart';
 
 import '../cdp/cdp_client.dart';
 import '../cdp/device_presets.dart';
+import 'tapir_resize_viewport_command.dart';
 
 /// `dowel tapir:device_profile --preset=<name>`: emulate a device profile
 /// (viewport, DPR, touch events, user agent) in the running Chrome
@@ -17,6 +18,10 @@ import '../cdp/device_presets.dart';
 /// and Chrome drops them when this command closes it on exit: only the OS
 /// window bounds (`Browser.setWindowBounds`) outlive the command. A lasting
 /// viewport is `tapir:resize_viewport --hold`, run in the background.
+///
+/// On the `flutter-tester` device there is no Chrome: the preset sets the
+/// size, the pixel ratio and the target platform of the app itself, and they
+/// last until `--reset` or the end of the process.
 final class TapirDeviceProfileCommand extends DowelCommand {
   @override
   String get name => 'tapir:device_profile';
@@ -25,7 +30,7 @@ final class TapirDeviceProfileCommand extends DowelCommand {
   String get description =>
       'Emulate a device profile (viewport + DPR + touch + user agent) via'
       " Chrome DevTools Protocol, for as long as the command's CDP session"
-      ' lasts.';
+      ' lasts; on flutter-tester (viewport + DPR + platform), it stays.';
 
   @override
   CommandBoot get boot => CommandBoot.none;
@@ -70,6 +75,9 @@ final class TapirDeviceProfileCommand extends DowelCommand {
 
     // 2. Read StateFile and confirm CDP is enabled.
     final state = await StateFile.read();
+    if (state != null && isFlutterTesterSession(state)) {
+      return _profileFlutterTester(ctx, state);
+    }
     final cdpPort = state?['cdpPort'] as int?;
     if (cdpPort == null) {
       ctx.output.error(
@@ -105,13 +113,7 @@ final class TapirDeviceProfileCommand extends DowelCommand {
       // 5. Resolve preset by name.
       final presetInput = ctx.input.option('preset') as String?;
       final preset = presetInput != null ? lookupPreset(presetInput) : null;
-      if (preset == null) {
-        ctx.output.error(
-          "Unknown preset '$presetInput'."
-          ' Run tapir:device_profile --list to see available.',
-        );
-        return 1;
-      }
+      if (preset == null) return _unknownPreset(ctx, presetInput);
 
       // 6. Apply the full emulation chain: metrics -> optional touch -> UA.
       await client.send('Emulation.setDeviceMetricsOverride', {
@@ -157,6 +159,57 @@ final class TapirDeviceProfileCommand extends DowelCommand {
       // 8. Always close the CDP session.
       await client.close();
     }
+  }
+
+  Future<int> _profileFlutterTester(
+    DowelContext ctx,
+    Map<String, dynamic> state,
+  ) async {
+    if (ctx.input.option('reset') == true) {
+      return setFlutterTesterView(
+        ctx,
+        state,
+        params: const <String, String>{'reset': 'true'},
+        done: (Map<String, dynamic> view) =>
+            'View back to ${describeFlutterTesterView(view)}.',
+      );
+    }
+
+    final presetInput = ctx.input.option('preset') as String?;
+    final preset = presetInput != null ? lookupPreset(presetInput) : null;
+    if (preset == null) return _unknownPreset(ctx, presetInput);
+
+    return setFlutterTesterView(
+      ctx,
+      state,
+      params: <String, String>{
+        'width': '${preset.width}',
+        'height': '${preset.height}',
+        'dpr': '${preset.deviceScaleFactor}',
+        'platform': _platformOf(preset),
+      },
+      done: (Map<String, dynamic> view) =>
+          'Emulating $presetInput: ${describeFlutterTesterView(view)}. It '
+          'stays, through a hot restart too, until --reset or the end of the '
+          'app.',
+    );
+  }
+
+  /// The Flutter target platform of the device [preset] describes, read from
+  /// its user agent, the one field that names the system.
+  String _platformOf(DevicePreset preset) {
+    if (preset.userAgent.contains('Android')) return 'android';
+
+    return preset.userAgent.contains('Macintosh') ? 'macOS' : 'iOS';
+  }
+
+  int _unknownPreset(DowelContext ctx, String? name) {
+    ctx.output.error(
+      "Unknown preset '$name'."
+      ' Run tapir:device_profile --list to see available.',
+    );
+
+    return 1;
   }
 
   /// Resizes the actual Chrome OS window via Browser.getWindowForTarget +

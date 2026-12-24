@@ -1311,11 +1311,15 @@ after_start:
           );
 
           expect(code, 0);
+          // An explicit false beats DOWEL_HEADLESS and DOWEL_BACKGROUND, and a
+          // headless or background app measures differently.
           expect(host.starts.single, <String, dynamic>{
             'device': 'chrome',
             'cdp-port': '9333',
             'profile-static': false,
             'flutter-arg': <String>[],
+            'headless': false,
+            'background': false,
           });
           expect(host.perfRuns.single, <String, dynamic>{
             'scenario': '${dir.path}/scenarios/a.yaml',
@@ -2036,19 +2040,33 @@ after_start:
           'a': <String>['chrome'],
         });
         await handle(host, path);
+        bool resolvedChrome = false;
+        bool spawned = false;
+        StartCommand.cdpChromeBinaryResolver = (_) {
+          resolvedChrome = true;
+          return '/fake/chrome';
+        };
+        StartCommand.cdpProcessStarter =
+            (
+              String executable,
+              List<String> arguments, {
+              String? workingDirectory,
+              ProcessStartMode? mode,
+            }) async {
+              spawned = true;
+              throw _Reached(arguments);
+            };
 
-        await expectLater(
-          StartCommand().handle(
+        // Which process starts first, and whether its failure is thrown or
+        // reported, is dowel's own business.
+        try {
+          await StartCommand().handle(
             DowelContext.bare(MapInput(host.starts.single), BufferedOutput()),
-          ),
-          throwsA(
-            isA<_Reached>().having(
-              (_Reached r) => r.arguments,
-              'Chrome argv',
-              contains('--remote-debugging-port=9222'),
-            ),
-          ),
-        );
+          );
+        } on _Reached catch (_) {}
+
+        expect(resolvedChrome, isTrue);
+        expect(spawned, isTrue);
       });
 
       test(

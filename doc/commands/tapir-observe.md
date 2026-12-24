@@ -77,7 +77,7 @@ Every candidate ships with:
 
 - A re-resolvable `qN` handle (Playwright Locator semantics: every action call re-walks the tree).
 - The Semantics `role` (button, textbox, checkbox, link, etc.).
-- The Semantics `label` (visible text or explicit a11y label) and its `value`, `null` when empty.
+- The Semantics `label` (visible text or explicit a11y label; the tooltip when the control has no label) and its `value`, `null` when empty. A checkbox, radio or switch also carries `state` (`checked`, `unchecked`, `mixed`, `on`, `off`).
 - The widget `bounds` as `{x, y, w, h}`.
 - `isEnabled`, `isVisible` (non-empty bounds that overlap the viewport), `inViewport` (`false` when the bounds lie outside the view) and `occluded` (`true` when a hit test at the bounds' centre reaches a widget painted above the candidate instead of the candidate itself; only probed for a visible candidate, so `false` for one that is not).
 - `tapOwner`, `{x, y, w, h}`, only on a merged candidate (a `MergeSemantics` boundary) whose bounds' centre is not on its own control: the control's rect, which a `tapir:tap` on the candidate goes to unless `--no-retarget` is passed (#60); `centreHandled: true` means the centre has a tap handler of its own. Absent on every other candidate.

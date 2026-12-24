@@ -218,6 +218,9 @@ void main() {
       expect(warning!['platform'], equals('macOS'));
       expect(warning['hint'], contains('not producing frames'));
       expect(warning['hint'], contains('window'));
+      expect(warning['hint'], contains('Retry'));
+      expect(warning['hint'], isNot(contains('osascript')));
+      expect(warning['hint'], isNot(contains('to front')));
       expect(warning['hint'], isNot(contains('Page.bringToFront')));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });
