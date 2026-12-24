@@ -59,7 +59,7 @@ Run them in this order. `tapir:install` can run at any point and prints what is 
 7. **Check the result.**
 
    ```bash
-   dart run tapir start --device=chrome
+   dart run tapir start --device=chrome --cdp-port=9222 --headless
    dart run tapir tapir:doctor
    ```
 

@@ -10,9 +10,11 @@
 flutter pub add tapir
 dart run tapir tapir:install          # patches lib/main.dart, scaffolds ./bin/dowel, registers the plugin
 dart run tapir mcp:install            # the `dowel` entry in .mcp.json
-./bin/dowel start --device=chrome     # --cdp-port=9222 adds the web-only CDP verbs and gives up tapir_evaluate
+./bin/dowel start --device=chrome --cdp-port=9222 --headless   # light web start: no window, no focus stealing
 ./bin/dowel tapir:snap                # YAML tree with [ref=eN] tokens
 ```
+
+Variants of the start: leave `--headless` out to watch a window, or when `start --help` does not list it; leave `--cdp-port` out too (`start --device=chrome`) when you need `tapir_evaluate`; `--device=macos` runs the desktop app. A dowel whose `start --help` lists `--sound` starts macOS and web apps muted (tapir mutes a macOS app from inside), and `--sound` turns sound on; iOS simulators, Android emulators and web speech synthesis are not muted.
 
 ```dart
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -32,7 +34,7 @@ void main() {
 
 ## API
 
-- `TapirPlugin.install()`: registers the `ext.tapir.*` extensions, holds the semantics tree on, captures `debugPrint` output and non-fatal `FlutterError`s. Idempotent; call it before `runApp` (before `Magic.init` on a Magic app). `--dart-define=TAPIR_DISABLE=1` (or `true`, `yes`) skips it, and `TapirPlugin.isDisabled` reads that flag, so an integration can skip its own hooks too.
+- `TapirPlugin.install()`: registers the `ext.tapir.*` extensions, holds the semantics tree on, captures `debugPrint` output and non-fatal `FlutterError`s, and mutes a macOS app whose environment holds `DOWEL_MUTED=1`. Idempotent; call it before `runApp` (before `Magic.init` on a Magic app). `--dart-define=TAPIR_DISABLE=1` (or `true`, `yes`) skips it, and `TapirPlugin.isDisabled` reads that flag, so an integration can skip its own hooks too.
 - `TapirPlugin.registerNavigateAdapter(TapirNavigateAdapter?)`: a `Future<bool> Function(String route)` that `tapir_navigate` tries before `Navigator.pushNamed` and a route-information broadcast.
 - `TapirPlugin.enrichers` and `TapirSnapshotEnricher` (`String? Function(Element, RefRegistry)`): synchronous functions that add YAML lines under each snapshot ref; return `null` to skip an element.
 - `recentLogsReader` and `recentExceptionsReader`: pointers a host assigns to feed `tapir_console` and `tapir_exceptions`; they take a `ConsoleRequest` (`limit`, `minLevel`, `grep`, `logger`) and an `ExceptionsRequest` (`limit`), both exported from `package:tapir/tapir.dart`. The barrel exports named symbols only.
@@ -62,6 +64,7 @@ Any Flutter target that exposes a VM Service in a debug or profile build: Androi
 - `tapir_evaluate` runs one Dart expression in the app's root library (dowel's MCP server answers it; `dowel_tinker` evaluates the same way), a runtime exception, a compile error or a stale isolate comes back as an error, and an expression with `await` returns the `Future`, not its value.
 - After `mcp:install`, point the MCP client at the `dowel` key and reconnect: the tools ride on dowel's server, and clients do not reload an entry on their own.
 - Start every run with `./bin/dowel tapir:doctor`, and run `dowel start` in each project or worktree you drive: without its own session, a call falls back to whichever app dowel started last.
+- Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
 
 ## Docs
 

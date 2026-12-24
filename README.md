@@ -41,7 +41,7 @@
 ```bash
 flutter pub add tapir
 dart run tapir tapir:install
-dart run tapir start --device=macos   # dowel records the session every tapir:* command dials
+dart run tapir start --device=chrome --cdp-port=9222 --headless   # dowel records the session; modes: Screenshots and web
 dart run tapir tapir:snap
 ```
 
@@ -123,12 +123,12 @@ When the app is not producing frames (a hidden window or a backgrounded tab) tap
 
 ```bash
 dart run tapir tapir:screenshot --output=shot.jpg
-dart run tapir start --device=chrome --cdp-port=9333
 dart run tapir tapir:device_profile --preset=pixel-8
 ```
 
 | Surface | Behaviour |
 |:---|:---|
+| Start modes | Light first: `start --device=chrome --cdp-port=9222 --headless` opens no window and steals no focus. Leave `--headless` out for a window (or when `start --help` does not list it), and `--cdp-port` too for `tapir_evaluate`; `--device=macos` runs the desktop app. A dowel that lists `--sound` starts macOS and web apps muted, and `--sound` turns sound on; iOS simulators, Android emulators and web speech synthesis are not muted. Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser |
 | `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref`, `--find` or `--find-key` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers widget captures only) |
 | Web screenshot | With `--cdp-port`, the CLI captures through CDP `Page.captureScreenshot`; the `tapir_screenshot` MCP tool stays in-isolate and can time out under CanvasKit, so prefer the CLI on web; a `--cdp-port` session cannot run `tapir_evaluate` (the `web-server` device has no evaluate) |
 | `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920` (viewport, DPR, touch, user agent); the emulation ends with the command, the window size stays. `tapir:resize_viewport --width --height` overrides the viewport until exit, or longer with `--hold` |

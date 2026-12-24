@@ -23,7 +23,7 @@ The recommended path is one command, `dart run tapir tapir:install`, which patch
 | 1. Add the packages | `dart pub add dowel` and `flutter pub add tapir` | Both are direct dependencies. |
 | 2. Wire the app | `dart run tapir tapir:install` | `lib/main.dart` gains a `!kReleaseMode` block with `TapirPlugin.install()`; dowel registers the plugin. |
 | 3. Register the MCP server (optional) | `dart run tapir mcp:install` | A `.mcp.json` entry at the project root. |
-| 4. Start the app | `dart run tapir start --device=chrome` | dowel records the session that every `tapir:*` command dials. |
+| 4. Start the app | `dart run tapir start --device=chrome --cdp-port=9222 --headless` | dowel records the session that every `tapir:*` command dials; [other start modes](#verify-installation). |
 | 5. Take a snapshot | `dart run tapir tapir:snap` | A YAML tree with `[ref=eN]` tokens. |
 
 <a name="requirements"></a>
@@ -169,11 +169,23 @@ See [Fallback invocations](../mcp/setup.md#fallback-invocations) for the full pr
 <a name="verify-installation"></a>
 ## Verify installation
 
-Start your Flutter app through dowel, so the session (the VM Service URI every `tapir:*` command dials) is recorded for this project:
+Start your Flutter app through dowel, so the session (the VM Service URI every `tapir:*` command dials) is recorded for this project. The light web start opens no window and steals no focus:
 
 ```bash
-dart run tapir start --device=chrome
+dart run tapir start --device=chrome --cdp-port=9222 --headless
 ```
+
+The other starts, pick one:
+
+```bash
+dart run tapir start --device=chrome --cdp-port=9222   # a window you can watch
+dart run tapir start --device=chrome                   # a window where tapir_evaluate works
+dart run tapir start --device=macos                    # the desktop app, without the two web flags
+```
+
+`--headless` needs a dowel that lists it in `start --help`; leave it out otherwise. A `--cdp-port` session gives up `tapir_evaluate`. A dowel whose `start --help` lists `--sound` starts macOS and web apps muted; pass `--sound` to hear them. tapir mutes a macOS app from `TapirPlugin.install()`, so a build without that call, or one built with `TAPIR_DISABLE`, keeps its sound. iOS simulators, Android emulators and web speech synthesis are not muted.
+
+Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
 
 Then capture the first Semantics snapshot:
 

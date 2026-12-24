@@ -124,6 +124,8 @@ For a visual check, `tapir_screenshot { ref: "e7", format: "png" }` before and a
 
 ## Field rules from real runs
 
+- Start a web app light: `./bin/dowel start --device=chrome --cdp-port=9222 --headless`, so no window opens and nothing steals your focus (leave `--headless` out to watch, or when `start --help` does not list it; leave `--cdp-port` out too for `tapir_evaluate`).
+- Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
 - Start every run with `./bin/dowel tapir:doctor`; its session-ownership and CDP checks catch the two failures that look like a broken app.
 - Give each git worktree its own `dowel start` and ports. dowel keys sessions by project root and falls back to `~/.dowel/state.json` (whichever app started last) when the project has none, so a worktree without its own session drives someone else's app, successfully.
 - A success is dispatch, not effect: read `effect`, and on the CLI let `tapir:fill` and `tapir:type` fail on an unverified write.

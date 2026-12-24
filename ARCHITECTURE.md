@@ -57,7 +57,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 Install:
 
 1. The consumer's `main()` calls `TapirPlugin.install()` before `runApp`; a second call only logs: `lib/src/tapir_plugin.dart:TapirPlugin.install`
-2. It mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`
+2. On macOS it first mutes the process when the environment holds `DOWEL_MUTED=1` (a conditional import keeps `dart:ffi` off the web): `lib/src/utils/process_mute_io.dart:muteProcessIfAsked`. It then mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`
 3. `plugin:install tapir` wires `TapirDowelProvider` into the consumer's `lib/app/_plugins.g.dart`, so `dowel mcp:serve` surfaces the `tapir_*` tools: `install.yaml`
 
 A tap (the other pointer and text verbs follow the same path):

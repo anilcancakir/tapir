@@ -9,6 +9,9 @@ import 'tapir_log_capture.dart';
 import 'tapir_navigate_adapter.dart';
 import 'tapir_snapshot_enricher.dart';
 import 'extensions/register_tapir_extensions.dart';
+// `dart:ffi` and `dart:io` do not exist on the web.
+import 'utils/process_mute.dart'
+    if (dart.library.ffi) 'utils/process_mute_io.dart';
 
 /// tapir plugin install entry. Idempotent.
 ///
@@ -97,6 +100,9 @@ class TapirPlugin {
       return;
     }
     _installCount++;
+
+    // Before runApp(), so an app dowel started silent never plays a sound.
+    muteProcessIfAsked();
 
     // A fresh id for this run of main(), minted before the extension that
     // reports it registers: tapir:perf_run tells a restarted app by it.

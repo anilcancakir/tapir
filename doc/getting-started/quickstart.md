@@ -15,15 +15,27 @@ Prerequisites: Flutter 3.47 or newer (Dart 3.13, the package and example floor) 
 <a name="1-start-the-example-app"></a>
 ## 1. Start the example app and capture a snapshot
 
-Start the app through dowel, so the session (the VM Service URI every `tapir:*` command dials) is recorded. The `--cdp-port` makes web screenshots reliable in step 3; on a native target (`--device=macos`, for example) leave it out:
+Start the app through dowel, so the session (the VM Service URI every `tapir:*` command dials) is recorded. Start light: a headless Chrome opens no window and steals no focus, and `--cdp-port` makes web screenshots reliable in step 3:
 
 ```bash
 cd example
 flutter pub get
-dart run tapir start --device=chrome --cdp-port=9333
+dart run tapir start --device=chrome --cdp-port=9222 --headless
+```
+
+`--headless` needs a dowel that lists it in `start --help`; leave it out otherwise. The other starts, pick one:
+
+```bash
+dart run tapir start --device=chrome --cdp-port=9222   # a window you can watch
+dart run tapir start --device=chrome                   # a window where tapir_evaluate works
+dart run tapir start --device=macos                    # the desktop app, without the two web flags
 ```
 
 A `--cdp-port` session runs flutter on the `web-server` device, which cannot evaluate: `tapir_evaluate` and `dowel tinker` return an error there (dowel 1.0.4 and newer says why in one line). Leave `--cdp-port` out when you need to evaluate.
+
+A dowel whose `start --help` lists `--sound` starts macOS and web apps muted; pass `--sound` to hear them. iOS simulators, Android emulators and web speech synthesis are not muted.
+
+Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
 
 Once the app is up, run `tapir:snap` in the same directory to walk the live Semantics tree. The example has many widgets, so narrow the walk with `--grep` to the counter button:
 
@@ -103,6 +115,7 @@ Open the file to confirm the button reads `Counter: 1`. You now have the full sn
 | Running `flutter run` by hand, then `tapir:snap` finds no app. | Start the app with `dart run tapir start`, which records the session the `tapir:*` commands dial. |
 | Tapping an `eN` ref from an earlier snapshot after the screen changed. | Re-snap and use the ref from that snapshot, or mint a `qN` handle with `tapir:find` that survives rebuilds. |
 | The web screenshot hangs or returns an error. | Start with `--cdp-port=<port>` so the CLI captures through Chrome DevTools Protocol. |
+| `tapir:*` calls time out after about 11 s on the web, or act on another window. | Close every other browser that has the app's URL open: the debug service waits for every connected page. |
 | The tap printed `target unchanged`. | No measured change: the label, value, enabled and checked flags of the target's own subtree, its route name, and the top route of the root navigator or of the one holding the target all stayed the same; that does not prove the handler did not fire. Re-snap and check the intended result before retrying. |
 
 <a name="related-documentation"></a>
