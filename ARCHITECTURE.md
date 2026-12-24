@@ -16,7 +16,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 
 - Owns: the `ext.tapir.*` handlers, one `ext_<name>.dart` per group, wired by `registerAllTapirExtensions`; and the helpers they share (`ensureActionable`, `awaitFrameOrTimeout`, `registerTapirExtension`, `tapirResult`, the effect reports, the perf report builder).
 - Depends on: Flutter, `dowel` (`registerExtensionIdempotent`), `RefRegistry`.
-- The exception is `utils/chrome_reaper.dart`: it imports no Flutter and serves `tapir:doctor` on the host.
+- The exception is `utils/chrome_pid.dart`: it imports no Flutter and serves `tapir:doctor` on the host.
 
 ### `TapirPlugin` (`lib/src/tapir_plugin.dart`)
 
@@ -41,7 +41,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 
 | Rule | Why | Verify |
 |:------|:-----|:--------|
-| Host-half files import no Flutter and no `dart:ui` | `dart run tapir` runs them on the plain VM, where `dart:ui` does not exist | `rg -n -e "^import 'package:flutter" -e "^import 'dart:ui" bin lib/cli.dart lib/src/commands lib/src/perf lib/src/cdp lib/src/cli_args.dart lib/src/tapir_dowel_provider.dart lib/src/utils/chrome_reaper.dart` prints nothing, and `dart run bin/tapir.dart --help` starts |
+| Host-half files import no Flutter and no `dart:ui` | `dart run tapir` runs them on the plain VM, where `dart:ui` does not exist | `rg -n -e "^import 'package:flutter" -e "^import 'dart:ui" bin lib/cli.dart lib/src/commands lib/src/perf lib/src/cdp lib/src/cli_args.dart lib/src/tapir_dowel_provider.dart lib/src/utils/chrome_pid.dart` prints nothing, and `dart run bin/tapir.dart --help` starts |
 | `extensions/` and `utils/` import nothing from `commands/`, `perf/` or `cdp/` | The in-app half must stay loadable without the host half | `rg -n -e "^import '[^']*/commands/" -e "^import '[^']*/perf/" -e "^import '[^']*/cdp/" lib/src/extensions lib/src/utils lib/src/tapir_plugin.dart lib/src/ref_registry.dart` prints nothing |
 | No `endOfFrame` await is unbounded | A hidden window or tab turns `framesEnabled` off, a bare await never completes, and the CLI times out with no output and no error | `rg -nP "^\s*(?!//)[^/]*\bendOfFrame\b(?!\s*\.timeout)" lib --glob '*.dart'` prints nothing |
 | `lib/tapir.dart` and `lib/cli.dart` export named symbols only (`show`) | A bare `export` publishes every public name of the file, so an internal helper (the semantics handle, the ref registry's test helpers) becomes API the next release has to keep | `rg -n "^export '[^']*';" lib/tapir.dart lib/cli.dart` prints nothing |

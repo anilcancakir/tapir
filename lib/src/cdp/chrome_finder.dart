@@ -42,7 +42,7 @@ final class ChromeFinder {
   ChromeFinder._();
 
   // ------------------------------------------------------------------
-  // Test-seam (mirrors chrome_reaper.dart:32-78 injection pattern)
+  // Test-seam
   // ------------------------------------------------------------------
 
   /// Default HTTP GET implementation used in production.
