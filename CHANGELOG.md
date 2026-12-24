@@ -8,6 +8,8 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 ### Added
 
 - **A macOS app that dowel started silent is muted from inside.** When the process environment holds `DOWEL_MUTED=1`, which a dowel with `start --sound` sets unless sound is asked for, `TapirPlugin.install()` tells Core Audio not to play this process: no permission, no new dependency, and the output device is left as it is. An app started by hand keeps its sound, and a failed call is logged once without stopping the app. (`lib/src/utils/process_mute_io.dart`, `lib/src/tapir_plugin.dart`)
@@ -677,7 +679,8 @@ Initial public release of `fluttersdk_dusk`. E2E driver for Flutter apps. Snapsh
 
 `DuskSnapshotEnricher` typedef, `DuskPlugin.install` / `DuskPlugin.enrichers` / `DuskPlugin.registerNavigateAdapter`, `RefRegistry` public methods (`register`, `lookup`, `registerQuery`, `lookupQuery`, `disposeAll`, `resetForTesting`), and every MCP tool name / `ext.dusk.*` extension name are part of the public 0.0.1 contract. Future releases keep these stable across the 0.x line; any change requires a coordinated bump with `magic` + `wind`.
 
-[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.1.1...HEAD
+[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.2.0...HEAD
+[1.2.0]: https://github.com/anilcancakir/tapir/compare/1.1.1...1.2.0
 [1.1.1]: https://github.com/anilcancakir/tapir/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/anilcancakir/tapir/compare/1.0.2...1.1.0
 [1.0.2]: https://github.com/anilcancakir/tapir/compare/1.0.1...1.0.2
