@@ -31,7 +31,7 @@
 | Install | `flutter pub add tapir`, then `dart run tapir tapir:install` |
 | Import | `package:tapir/tapir.dart` (`TapirPlugin.install()`, behind `if (!kReleaseMode)`) |
 | Entry points | `dart run tapir <command>`, `./bin/dowel <command>`, `TapirPlugin.install()`, `TapirPlugin.enrichers`, `TapirDowelProvider` (`package:tapir/cli.dart`), `dart run tapir mcp:serve` |
-| Platforms | Any Flutter target that exposes a VM Service in a debug or profile build: Android, iOS, web, macOS, Windows, Linux; viewport and device emulation need Chrome with a CDP port; `tapir_hot_reload_and_snap` writes to the `flutter run` stdin FIFO, so it needs a POSIX host; on a Windows host `mcp:install` writes a `dart run` entry, never `./bin/dowel` |
+| Platforms | Any Flutter target that exposes a VM Service in a debug or profile build: Android, iOS, web, macOS, Windows, Linux, and the windowless `flutter-tester` (debug); viewport and device emulation work on `flutter-tester` and on Chrome with a CDP port; `tapir_hot_reload_and_snap` writes to the `flutter run` stdin FIFO, so it needs a POSIX host; on a Windows host `mcp:install` writes a `dart run` entry, never `./bin/dowel` |
 | Requires | Dart 3.13, Flutter 3.47; a plugin of [`dowel`](https://pub.dev/packages/dowel) (`^1.0.5`) |
 | Dependencies | `dowel`, `image`, `meta`, `wind_kit_diagnostics_contracts`, `yaml`, the Flutter SDK |
 | License | MIT |
@@ -41,7 +41,7 @@
 ```bash
 flutter pub add tapir
 dart run tapir tapir:install
-dart run tapir start --device=chrome --cdp-port=9222 --headless   # dowel records the session; modes: Screenshots and web
+dart run tapir start --device=flutter-tester   # no window, no browser; Chrome instead: see Screenshots and web
 dart run tapir tapir:snap
 ```
 
@@ -77,7 +77,7 @@ dart run tapir tapir:snap --interactiveOnly
 | `e<N>` | `tapir:snap` | The same Semantics node keeps its token across snapshots, and a token outlives its widget. A ref whose element left the tree is relocated by label (`reresolved` on the response) only when the snapshot recorded a binding for it, the live tree has the same number of nodes with that label and the match sits on the route the ref was minted on; otherwise it fails as `defunct` and you re-snap |
 | `q<N>` | `tapir:find`, `tapir:observe` | Re-resolved against the live tree on every action; survives rebuilds |
 
-Narrow a read with `--within=<eN>`, `--interactiveOnly` and `--grep=<regex>`; they compose. `--includeEnrichers` adds Wind state under each W-widget that has a `className`: up to seven contract fields, of which `bgColor` and `textColor` appear only when they resolve (`tapir:observe` keeps only `breakpoint` and `states` unless you pass `--includeEnrichers=full`; the host calls `Wind.installDebugResolver()` from `wind_kit`, read through `wind_kit_diagnostics_contracts`) and Magic state (`MagicTapirIntegration.install()` from `package:magic_devtools/tapir.dart`, after `Magic.init()`; it exists only in a `magic_devtools` release built on tapir, and `tapir:install` warns and skips it otherwise; see [Magic integration](https://anilcancakir.com/tapir/docs/plugins/magic-integration)). A ref line ending in `[offscreen]` or `[occluded]` names why an action would fail before you try it, and `[focused]` marks where a key press goes. `tapir:press_key` needs no window focus: it gives back the focus Flutter parks while the app is inactive, which `tapir:snap` names on its first line.
+Narrow a read with `--within=<eN>`, `--interactiveOnly` and `--grep=<regex>`; they compose. `--includeEnrichers` adds Wind state under each W-widget that has a `className`: up to seven contract fields, of which `bgColor` and `textColor` appear only when they resolve (`tapir:observe` keeps only `breakpoint` and `states` unless you pass `--includeEnrichers=full`; the host calls `Wind.installDebugResolver()` from `wind_kit`, read through `wind_kit_diagnostics_contracts`) and Magic state (`MagicTapirIntegration.install()` from `package:magic_devtools/tapir.dart`, after `Magic.init()`; it exists only in a `magic_devtools` release built on tapir, and `tapir:install` warns and skips it otherwise; see [Magic integration](https://anilcancakir.com/tapir/docs/plugins/magic-integration)). A ref line ending in `[offscreen]` or `[occluded]` names why an action would fail before you try it, and `[focused]` marks where a key press goes. A checkbox, radio or switch shows its state after the ref (`[checked]`, `[unchecked]`, `[mixed]`, `[on]`, `[off]`), and a control with no label is named by its tooltip. `tapir:press_key` needs no window focus: it gives back the focus Flutter parks while the app is inactive, which `tapir:snap` names on its first line.
 
 ## Actions and the actionability gate
 
@@ -128,10 +128,10 @@ dart run tapir tapir:device_profile --preset=pixel-8
 
 | Surface | Behaviour |
 |:---|:---|
-| Start modes | Light first: `start --device=chrome --cdp-port=9222 --headless` opens no window and steals no focus. Leave `--headless` out for a window (or when `start --help` does not list it), and `--cdp-port` too for `tapir_evaluate`; `--device=macos` runs the desktop app. A dowel that lists `--sound` starts macOS and web apps muted, and `--sound` turns sound on; iOS simulators, Android emulators and web speech synthesis are not muted. Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser |
-| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref`, `--find` or `--find-key` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers widget captures only) |
+| Start modes | Test on `start --device=flutter-tester`: no window, no browser, debug builds only, and that run is enough. Use Chrome instead (`start --device=chrome --cdp-port=9222 --headless`) when asked, or for what the tester cannot run: URLs and deep links, browser Back, `kIsWeb` code, web-only or native plugins, a profile build; report what the tester could not show. Leave `--headless` out for a window (or when `start --help` does not list it), and `--cdp-port` too for `tapir_evaluate` in Chrome; `--device=macos` runs the desktop app. A dowel that lists `--sound` starts macOS and web apps muted, and `--sound` turns sound on; iOS simulators, Android emulators and web speech synthesis are not muted. Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser |
+| `tapir:screenshot` | JPEG (default) or PNG of the viewport, or of one widget with `--ref`, `--find` or `--find-key` (and a sub-rect of it with `--rect`); `--strict` exits 1 without writing the file when the app is not producing frames (on a web session it covers widget captures only). An in-app capture (every target but a `--cdp-port` web session) is two image pixels per logical pixel |
 | Web screenshot | With `--cdp-port`, the CLI captures through CDP `Page.captureScreenshot`; the `tapir_screenshot` MCP tool stays in-isolate and can time out under CanvasKit, so prefer the CLI on web; a `--cdp-port` session cannot run `tapir_evaluate` (the `web-server` device has no evaluate) |
-| `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920` (viewport, DPR, touch, user agent); the emulation ends with the command, the window size stays. `tapir:resize_viewport --width --height` overrides the viewport until exit, or longer with `--hold` |
+| `tapir:device_profile` | Presets `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. On `flutter-tester` a preset sets size, ratio and target platform, `tapir:resize_viewport --width --height` the size; both stay until `--reset` or the end of the app. In Chrome (viewport, DPR, touch, user agent) the emulation ends with the command, the window size stays, and `tapir:resize_viewport` lasts until exit, or longer with `--hold` |
 | `tapir:hot_reload_and_snap` | Hot reload, then snapshot, screenshot and recent exceptions in one round trip |
 
 ## Performance tracing
@@ -174,7 +174,7 @@ Without tapir you hot reload, take a screenshot, drag the PNG into the chat, pas
 | Do | Because |
 |:---|:---|
 | Install tapir only behind `if (!kReleaseMode)` | Anyone who reaches the VM Service of a build that carries tapir can drive the app |
-| Start the app with `dart run tapir start`, not `flutter run` | Every `tapir:*` command dials the session dowel records |
+| Start the app with `dart run tapir start --device=flutter-tester`, not `flutter run` | Every `tapir:*` command dials the session dowel records, and the tester takes no window or browser; report what it could not show as not covered |
 | Target a known control by label or key; after a navigation or rebuild, snap again for an `e<N>` or hold a `q<N>` handle from `tapir:find` | A selector is matched on every call, while `e<N>` refs are frozen to the snapshot that minted them |
 | Narrow a snapshot with `--within`, `--interactiveOnly` or `--grep` | A full tree costs context, and a sidebar that repeats page labels misleads an exact-label lookup |
 | Read `effect` (and `checks` when present) before trusting a green tick | A tick says the event left tapir, not that the widget took it |

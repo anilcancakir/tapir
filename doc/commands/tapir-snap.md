@@ -45,7 +45,7 @@ dart run tapir tapir:snap [--depth=<n>]
 | `--includeEnrichers` | flag | `false` | Emit Magic and Wind enricher fragments under each ref entry. Default off matches the Playwright-style minimal snapshot; turn on when the agent needs the className tokens, route name, or form field metadata. |
 | `--within` | string (`e<N>`) | unset (whole tree) | Scope the walk to one subtree. Takes an `e<N>` ref from a prior snapshot; `q<N>` query handles are not addressable here, since they re-resolve per action and have no fixed subtree. An unknown or node-less ref is an error rather than a silent widening. |
 | `--interactiveOnly` | flag | `false` | Emit only nodes that carry a ref (buttons, text fields, links, headers, anything with a tap action) and drop the plain `- text` lines. |
-| `--grep` | string (regex) | unset | Emit only nodes whose label or value matches, plus the ancestors that lead to them. Ancestors survive because they carry the refs you act on: a matching `- text` line has none of its own. A pattern that is not a valid regex (a label such as `Container Sample (MP4, H.264` is an unterminated group) is matched as a literal substring instead, and the envelope carries `"grepLiteral": true`. |
+| `--grep` | string (regex) | unset | Emit only nodes whose label (or tooltip, without one) or value matches, plus the ancestors that lead to them. Ancestors survive because they carry the refs you act on: a matching `- text` line has none of its own. A pattern that is not a valid regex (a label such as `Container Sample (MP4, H.264` is an unterminated group) is matched as a literal substring instead, and the envelope carries `"grepLiteral": true`. |
 | `--json` | flag | `false` | Print the whole envelope as JSON instead of the tree alone, so `grepLiteral`, `warnings`, `framesForced` and `renderErrors` are readable. Text mode is unchanged. |
 
 Every flag is serialised as a string into the VM Service params map; the command does no key translation. `tapir:snap` has no `--snapshot` option: it is the snapshot. The `--snapshot=full|diff|none` option belongs to the action verbs ([tapir:tap](tapir-tap.md), `tapir:fill`, `tapir:type`, `tapir:navigate`, `tapir:scroll`).
@@ -90,7 +90,17 @@ The VM Service handler returns a JSON envelope `{ "snapshot": "<yaml>", "groupId
 
 Each line is `- <role> "<label>"`, with `: "<value>"` after the label when the node has a value and the `[ref=eN]` token on interactive nodes; plain text nodes print as `- text "..."` and carry no ref. A label or value prints escaped (`\n`, `\r`, `\"` and `\\`), so a node is always one line, while `tapir:find`, `tapir:wait_for` and `--grep` match the raw text: undo the escapes of a label copied from here before passing it to one. Children are indented two spaces under their parent. The `typeable: true` sub-line marks the single surviving `textbox` node after the nested-field collapse described above; it is the node `tapir:type` resolves.
 
-A ref line may end with ` [offscreen]` and/or ` [occluded]` after `[ref=eN]`:
+A node with no label of its own is named by its tooltip, in the tree, in `--grep` and on the parked-focus line; a non-interactive node with only a tooltip prints as `- text "<tooltip>"`. A node with a label keeps the label, and its tooltip matches nothing. Wherever this page says label, read label, or tooltip without one.
+
+A control with an on or off state shows it right after `[ref=eN]`:
+
+```yaml
+- checkbox "Remember me" [ref=e3] [checked]
+```
+
+A checkbox or radio prints `[checked]`, `[unchecked]` or `[mixed]` (a radio prints the role `checkbox`), and a switch `[on]` or `[off]`. A line reads `[ref=eN] [state] [focused] [offscreen] [occluded]`, each marker only when it applies. `--snapshot=diff` lists a flipped state as a changed line.
+
+A ref line may end with ` [offscreen]` and/or ` [occluded]`:
 
 ```yaml
 - button "Archive" [ref=e9] [offscreen]

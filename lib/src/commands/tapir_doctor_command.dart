@@ -7,6 +7,7 @@ import 'package:meta/meta.dart';
 import '../cdp/cdp_client.dart';
 import '../utils/chrome_reaper.dart';
 import 'tapir_install_command.dart';
+import 'tapir_resize_viewport_command.dart' show isFlutterTesterSession;
 
 /// What a single probe of the recorded CDP port found.
 ///
@@ -789,6 +790,13 @@ class TapirDoctorCommand extends DowelCommand {
 
     final Map<String, dynamic>? state = await stateFileReader();
     final int? cdpPort = _asInt(state?['cdpPort']);
+    if (cdpPort == null && isFlutterTesterSession(state)) {
+      ctx.output.info(
+        '$label: Skipped (flutter-tester has no Chrome; '
+        'tapir:resize_viewport and tapir:device_profile work without it)',
+      );
+      return;
+    }
     if (cdpPort == null) {
       ctx.output.info(
         '$label: Skipped (no cdpPort recorded; start with --cdp-port=N to '

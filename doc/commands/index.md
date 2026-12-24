@@ -14,7 +14,7 @@ Need a quick reminder of what a command does without leaving the terminal? Run `
 - [Find](#find)
 - [Diagnostics](#diagnostics)
 - [Install](#install)
-- [CDP](#cdp)
+- [Viewport and devices](#cdp)
 - [Click variants](#click-variants)
 - [Focus and blur](#focus-and-blur)
 - [Console and exceptions](#console-and-exceptions)
@@ -99,7 +99,7 @@ The Playwright Locator surface: mint a re-resolvable `q<N>` handle backed by tex
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:find`](tapir-find.md) | Mint a re-resolvable q-handle by text / semanticsLabel / key (Playwright Locator pattern). | connected | ext.tapir.find |
+| [`tapir:find`](tapir-find.md) | Mint a re-resolvable q-handle by text / semanticsLabel / key (Playwright Locator pattern). A control with no label is found by its tooltip. | connected | ext.tapir.find |
 
 <a name="diagnostics"></a>
 ## Diagnostics
@@ -120,14 +120,18 @@ The one-shot bootstrap. Patches the consumer's `lib/main.dart`, then chains `dow
 | [`tapir:install`](tapir-install.md) | Wire TapirPlugin.install() into lib/main.dart AND chain dowel install + plugin:install so ./bin/dowel surfaces every tapir:* command (idempotent on re-run; Phase 2 chain is best-effort). | none | none |
 
 <a name="cdp"></a>
-## CDP
+## Viewport and devices
 
-Chrome DevTools Protocol commands that manipulate the browser viewport directly. Web target only; desktop and mobile no-op gracefully.
+Size and device of the running app, on `flutter-tester` and on Chrome with a CDP port. Any other device cannot be resized, and neither command can be a [`tapir:run`](tapir-run.md) step.
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:device_profile` | Emulate a device profile (viewport + DPR + touch + user agent) via Chrome DevTools Protocol. The emulation lasts only as long as the command's CDP session, which closes on exit; only the window size stays. | none | none (CDP direct) |
-| `tapir:resize_viewport` | Resize the running Flutter web app viewport via Chrome DevTools Protocol. Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. | none | none (CDP direct) |
+| `tapir:device_profile` | Emulate a device profile. On `flutter-tester` it sets size, pixel ratio and target platform (iPhone and iPad iOS, Pixel android, desktop macOS), which stay until `--reset` or the end of the app. On Chrome (viewport + DPR + touch + user agent, via CDP) the emulation lasts only as long as the command's CDP session, which closes on exit; only the window size stays. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+| `tapir:resize_viewport` | Resize the running app. On `flutter-tester` `--width`, `--height` and `--dpr` (default 1) set the app's own view, which stays until `--reset` or the end of the app; `--mobile`, `--touch` and `--hold` change nothing there and the command says so. On Chrome it overrides the viewport through CDP, and Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+
+On `flutter-tester`, `--reset` on either command returns to the size and platform of the start. The view lasts through a hot restart: the size comes back about a second after it, and every verb that wakes frames waits for it. Exit `1` is bad input, an unreachable app or another project's session; `75` is an app still building, or one that has not registered `ext.tapir.*` yet.
+
+`ext.tapir.view` has no command or MCP tool of its own. It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform` name), or `reset=true`, answers `{width, height, dpr, platform}` once the size is in effect, and is `refused` (`-32001`) on any other target.
 
 <a name="click-variants"></a>
 ## Click variants
@@ -170,7 +174,9 @@ exists that no `--limit` and no filter can reach. It stays on every later reply 
 bounded by the buffer. The merged list is ordered newest first by `time`.
 
 `tapir:exceptions` is similar: tapir's own `FlutterError.onError` capture (non-fatal errors including overflow)
-is always present; crumbs augments when wired.
+is always present; crumbs augments when wired. On `flutter-tester` an uncaught async error, which would end the
+process, is captured too and listed with library `uncaught async error`; a `PlatformDispatcher.onError` the app sets
+later replaces tapir's.
 
 The `--since=<iso8601>` flag on `tapir:exceptions` (and the matching `since` param on `tapir_exceptions` MCP)
 lets agents compute true before/after deltas: record the time before an action, then call
@@ -188,7 +194,7 @@ The Stagehand observe-once-act-many surface. Returns a structured candidate list
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:observe`](tapir-observe.md) | Return a structured candidate list of every interactive widget on screen (Stagehand observe-once-act-many; no server-side LLM). | connected | ext.tapir.observe |
+| [`tapir:observe`](tapir-observe.md) | Return a structured candidate list of every interactive widget on screen (Stagehand observe-once-act-many; no server-side LLM). `label` is the tooltip when a control has no label, and a checkbox, radio or switch carries `state` (`checked`, `unchecked`, `mixed`, `on`, `off`). | connected | ext.tapir.observe |
 
 <a name="hot-reload-and-snap"></a>
 ## Hot reload and snap
@@ -226,7 +232,7 @@ One measurement session and its drill-down. `tapir:perf_begin` opens it (`--mode
 <a name="boot-mode-and-deep-dives"></a>
 ## Boot mode and deep-dives
 
-`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile` and `tapir:resize_viewport` run with `CommandBoot.none` (the last two dial Chrome DevTools Protocol directly rather than the VM Service). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
+`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile` and `tapir:resize_viewport` run with `CommandBoot.none` (the last two dial Chrome DevTools Protocol on Chrome, and on `flutter-tester` dial the VM Service themselves). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
 
 These commands earn their own pages: [tapir:install](tapir-install.md), [tapir:run](tapir-run.md), [tapir:snap](tapir-snap.md), [tapir:tap](tapir-tap.md), [tapir:fill](tapir-fill.md), [tapir:reset_overlays](tapir-reset-overlays.md), [tapir:screenshot](tapir-screenshot.md), [tapir:find](tapir-find.md), [tapir:doctor](tapir-doctor.md), [tapir:observe](tapir-observe.md), [tapir:perf_begin](tapir-perf-begin.md), [tapir:perf_end](tapir-perf-end.md), [tapir:perf_insight](tapir-perf-insight.md), [tapir:perf_run](tapir-perf-run.md), [tapir:perf_compare](tapir-perf-compare.md), [tapir:perf_trace](tapir-perf-trace.md), [tapir:perf_campaign](tapir-perf-campaign.md). Slug rule: the URL replaces the `:` separator with `-`. The other commands share this index page; reach for `dart run dowel help <name>` for their full flag surface.
 

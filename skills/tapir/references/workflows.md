@@ -119,13 +119,15 @@ For a visual check, `tapir_screenshot { ref: "e7", format: "png" }` before and a
 | `not enabled` | Change the state that disables it; a retry fails the same way |
 | `Query handle ref=qN is stale` | Find or observe again with broader predicates |
 | A selector is `refused` (several matches) or `not_found` | Snapshot and take the ref, or use a unique `key=` |
-| A success with `effect.changed: false` | No measured field of the target changed (label, value, enabled, checked, route name). With `routeChanged: true` a dialog, sheet, menu or page moved on the root navigator or the one holding the target, so snap. Without it the tap may still have acted: a route on a different nested navigator or an unmeasured property is not detected. Take a `tapir:snap` (or `tapir:get_routes`) and check `checks`, `tapPointOutsideOwner`, `warnings` before retrying the tap |
+| A success with `effect.changed: false` | No measured field of the target changed (label, value, enabled, checked, toggled, route name). With `routeChanged: true` a dialog, sheet, menu or page moved on the root navigator or the one holding the target, so snap. Without it the tap may still have acted: a route on a different nested navigator or an unmeasured property is not detected. Take a `tapir:snap` (or `tapir:get_routes`) and check `checks`, `tapPointOutsideOwner`, `warnings` before retrying the tap |
 | `warnings` present | Frames are off; follow its `hint` (web: CDP `Page.bringToFront`), then retry |
 
 ## Field rules from real runs
 
-- Start a web app light: `./bin/dowel start --device=chrome --cdp-port=9222 --headless`, so no window opens and nothing steals your focus (leave `--headless` out to watch, or when `start --help` does not list it; leave `--cdp-port` out too for `tapir_evaluate`).
-- Never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
+- Test on `flutter-tester` (`./bin/dowel start --device=flutter-tester`) and size it with `tapir:resize_viewport` before the first snapshot, once per width. A test that runs there ends there; report what it could not show as not covered.
+- Use Chrome instead (`./bin/dowel start --device=chrome --cdp-port=9222 --headless`) only when the user asks, or for what the tester cannot run: a URL or deep link, browser Back, a `kIsWeb` branch, a web-only or native plugin, a profile build. Leave `--headless` out to watch, or when `start --help` does not list it; leave `--cdp-port` out too for `tapir_evaluate`.
+- A switch, checkbox or radio line shows its state (`[on]`, `[off]`, `[checked]`, `[unchecked]`, `[mixed]`), so read it there. An icon button with no label is named by its tooltip: `tapir:tap --find="<tooltip>"` reaches it.
+- In Chrome, never open the app's URL in a second browser while tapir drives it: the debug service waits for every connected page, so `tapir:*` calls time out after about 11 s, or tapir drives the other browser.
 - Start every run with `./bin/dowel tapir:doctor`; its session-ownership and CDP checks catch the two failures that look like a broken app.
 - Give each git worktree its own `dowel start` and ports. dowel keys sessions by project root and falls back to `~/.dowel/state.json` (whichever app started last) when the project has none, so a worktree without its own session drives someone else's app, successfully.
 - A success is dispatch, not effect: read `effect`, and on the CLI let `tapir:fill` and `tapir:type` fail on an unverified write.

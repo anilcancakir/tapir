@@ -2,7 +2,7 @@
 
 Capture a screenshot of the running Flutter app to a file.
 
-On web targets where dowel was started with `--cdp-port`, the command routes through Chrome DevTools Protocol `Page.captureScreenshot` for a full-viewport capture (bypassing the in-isolate `ext.tapir.screenshot` extension, which hangs under CanvasKit+DWDS, issue #13). On native targets the VM Service handler walks the render tree to find the `RepaintBoundary` that `TapirPlugin.install()` wrapped around the app root, calls `toImage`, and returns a base64-encoded PNG or JPEG. The CLI decodes the payload and writes the bytes to the path supplied by `--output`.
+On web targets where dowel was started with `--cdp-port`, the command routes through Chrome DevTools Protocol `Page.captureScreenshot` for a full-viewport capture (bypassing the in-isolate `ext.tapir.screenshot` extension, which hangs under CanvasKit+DWDS, issue #13). Everywhere else (`flutter-tester`, native targets, a web session without `--cdp-port`) the VM Service handler walks the render tree to find the `RepaintBoundary` that `TapirPlugin.install()` wrapped around the app root, calls `toImage`, and returns a base64-encoded PNG or JPEG. The CLI decodes the payload and writes the bytes to the path supplied by `--output`.
 
 JPEG is the default for size: a typical Flutter web screen renders in ~30 KB at quality 70. Switch to PNG when the agent needs lossless pixels for a diff comparison.
 
@@ -86,7 +86,7 @@ When `--format` is not given, the format follows the `--output` extension: `.png
 
 On a hidden or minimised desktop window tapir wakes the app before the in-isolate capture (the response carries `framesForced: true`), so the image is a fresh frame rather than the last cached one. The CDP path on web is unaffected by the lifecycle. When the app still produces no frames the command prints a stale-frame banner to stderr and writes the file anyway; add `--strict` to exit `1` without writing instead. See [Frame production](../reference/frame-production.md).
 
-The handler never resizes the screenshot; the captured image matches the running viewport's pixel dimensions (logical size times DPR). To capture at a controlled viewport, run `tapir:resize_viewport` or `tapir:device_profile` first.
+An in-app capture is always two image pixels per logical pixel, whatever the device pixel ratio: a 375 by 812 view gives a 750 by 1624 image. The CDP path is different: it returns the viewport's own pixels (logical size times DPR). To capture at a controlled viewport, run `tapir:resize_viewport` or `tapir:device_profile` first.
 
 ---
 
@@ -95,7 +95,7 @@ The handler never resizes the screenshot; the captured image matches the running
 
 | Condition | Path taken |
 |:---|:---|
-| No `cdpPort` in state (native target) | `ext.tapir.screenshot` (in-isolate) |
+| No `cdpPort` in state (`flutter-tester`, a native target, a web session without one) | `ext.tapir.screenshot` (in-isolate) |
 | `cdpPort` set (web target) | CDP `Page.captureScreenshot` |
 
 The CDP path sends `Page.enable` first (required by Chrome before `Page.captureScreenshot`), then `Page.captureScreenshot` with `fromSurface: true`. The resulting dimensions reflect the `Emulation.setDeviceMetricsOverride` still in force, which is only one whose DevTools session is still open (`tapir:resize_viewport --hold`); Chrome drops it when the session that sent it detaches.
@@ -138,7 +138,11 @@ dart run tapir tapir:screenshot --output=/tmp/hifi.jpeg --quality=92
 ### 4. Capture after a controlled resize
 
 ```bash
-# The override lives only as long as the session that sent it: hold it.
+# flutter-tester: the size stays until --reset.
+dart run tapir tapir:resize_viewport --width=1440 --height=900
+dart run tapir tapir:screenshot --output=/tmp/desktop.jpeg
+
+# Chrome with --cdp-port: the override lives only as long as the session that sent it, so hold it.
 dart run tapir tapir:resize_viewport --width=1440 --height=900 --hold &
 dart run tapir tapir:screenshot --output=/tmp/desktop.jpeg
 ```
@@ -167,4 +171,4 @@ dart run tapir tapir:screenshot --output=/tmp/card-header.png --ref=e42 --rect=0
 
 - [tapir:snap](tapir-snap.md): the structured-text counterpart; agents typically pair `tapir:snap` and `tapir:screenshot` to read both the Semantics tree and the pixels in a single round.
 - [tapir:hot_reload_and_snap](index.md#hot-reload-and-snap): captures snapshot + screenshot + recent exceptions in one round trip.
-- [tapir:resize_viewport](index.md#cdp) and [tapir:device_profile](index.md#cdp): control the viewport that `tapir:screenshot` captures from on web targets.
+- [tapir:resize_viewport](index.md#cdp) and [tapir:device_profile](index.md#cdp): control the viewport that `tapir:screenshot` captures from, on `flutter-tester` and on Chrome.

@@ -76,7 +76,7 @@ four forms. The `within` scopes of `tapir_snap` and `tapir_find` take only an `e
 |:---|:---|
 | `e5` | A node of an earlier `tapir_snap` |
 | `q3` | A handle from `tapir_find` or `tapir_observe`, looked up again on each call |
-| `text=Save` | The widget whose semantics label or `Text` is exactly `Save` |
+| `text=Save` | The widget whose semantics label (or tooltip, without a label) or `Text` is exactly `Save` |
 | `key=save-button` | The widget with that `Key`, compared as `tapir_find` compares `key` |
 
 ```json
@@ -313,10 +313,16 @@ Error: never; missing crumbs is treated as the empty-logs success path.
 Dispatch: `dowel:tapir:device_profile`
 
 Emulate a named device profile (viewport + DPR + touch + user agent) via Chrome DevTools
-Protocol. Requires the substrate to have been started with `--cdp-port`. The emulated
-viewport, DPR, touch and user agent last only as long as the CDP session the call opens,
-which closes when it returns; only the Chrome window size it sets stays. For a viewport
-that lasts, run the CLI `tapir:resize_viewport --hold` in the background.
+Protocol, or on a `flutter-tester` app. In Chrome it requires the substrate to have been
+started with `--cdp-port`. The emulated viewport, DPR, touch and user agent last only as
+long as the CDP session the call opens, which closes when it returns; only the Chrome window
+size it sets stays. For a viewport that lasts, run the CLI `tapir:resize_viewport --hold`
+in the background.
+
+On `dowel start --device=flutter-tester` a preset sets the size, the pixel ratio and the
+Flutter target platform (iPhone and iPad iOS, Pixel android, desktop macOS), through
+[`ext.tapir.view`](#tapir_resize_viewport). They stay, through a hot restart too, until `reset` or
+the end of the app, and `reset` returns to the size and platform of the start.
 
 ### Input schema
 
@@ -324,16 +330,17 @@ that lasts, run the CLI `tapir:resize_viewport --hold` in the background.
 |:---|:---|:---|:---|
 | `preset` | string | no | One of `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. Omit when using `list` or `reset`. |
 | `list` | boolean | no | List all available presets. When `true`, `preset` + `reset` are ignored. Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent). Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. Default `false`. |
 
 ### Returns
 
-Success (`preset`): `{ applied: "<preset-name>", viewport: { width, height, dpr, mobile,
-touch } }`. Success (`list`): `{ presets: [ { name, width, height, dpr, mobile }, ... ] }`.
-Success (`reset`): `{ reset: true }`.
+Success: the command's text output. `list` prints one line per preset. A preset on
+`flutter-tester` answers `Emulating <preset>: <width>x<height> @ <dpr>x (<platform>). It
+stays, through a hot restart too, until --reset or the end of the app.`
 
-Error: unknown preset name (the response suggests running with `list: true`); `cdpPort`
-not configured.
+Error: unknown preset name (the message suggests `--list`); on any target but
+`flutter-tester`, `cdpPort` not configured. On the tester, an unreachable app or another
+project's session.
 
 ### Example call
 
@@ -459,7 +466,7 @@ by itself.
 A session started with `--cdp-port` cannot evaluate: dowel runs flutter on the
 `web-server` device there, which has no VM Service `evaluate`, so the tool returns an
 error (dowel 1.0.4 and newer says why in one line). Run `dowel stop`, then `dowel start --device=chrome` without
-`--cdp-port` to evaluate; that gives up the CDP-only commands. `tapir:doctor` prints the
+`--cdp-port` to evaluate; that gives up what needs CDP in Chrome. `tapir:doctor` prints the
 same note for a session that records a `cdpPort`.
 
 ### Input schema
@@ -515,6 +522,10 @@ buffer ensures non-fatal errors are visible even without crumbs.
 Success: `{ exceptions: [ { type, message, stackHead, library, fatal, time }, ... ],
 count: <int> }`. `stackHead` is the first 3 lines of the stack trace. `fatal` is always
 `false` for in-package captured entries.
+
+On `flutter-tester` an uncaught async error would end the process; after
+`TapirPlugin.install()` it is captured instead and listed with `library: "uncaught async
+error"`. A `PlatformDispatcher.onError` the app sets later replaces tapir's.
 
 ### Example call
 
@@ -590,6 +601,9 @@ predicates still match.
 | `semanticsLabel` | string | no | Exact match against `SemanticsNode.label` only (no Text fallback). |
 | `key` | string | no | Match against a widget `Key`. For `ValueKey`, pass the inner value's `toString()`. |
 | `within` | string | no | Evaluate the predicates inside one subtree: the `e<N>` ref of the region to search. The scope becomes part of the minted `q<N>` handle, so it survives every re-resolve; once the scope stops resolving the handle reports `matched: false` with a diagnostic naming it. |
+
+For `text`, `contains` and `semanticsLabel`, a node with no label of its own answers to its
+tooltip; with a label, the tooltip matches nothing.
 
 At least one of the first four must be supplied; `within` alone is refused. The predicates
 are not intersected: the resolver uses the first one that is set, in the order `key`,
@@ -858,8 +872,11 @@ boundary node; the descendants it absorbs get no candidate.
 
 ### Returns
 
-Success: `{ candidates: [ { ref, role, label, value, bounds, isEnabled, isVisible,
-inViewport, occluded, enrichers: { ... } }, ... ] }`. `inViewport` is `false` when the
+Success: `{ candidates: [ { ref, role, label, value, state?, bounds, isEnabled, isVisible,
+inViewport, occluded, enrichers: { ... } }, ... ] }`. `label` is the node's tooltip when it
+has no label. `state` is present only on a checkbox, radio or switch: `checked`,
+`unchecked`, `mixed`, `on` or `off` (a radio still has role `checkbox`). `inViewport` is
+`false` when the
 bounds lie outside the view; `occluded` is `true` when a hit test at the bounds' centre
 reaches a widget painted above the candidate instead of the candidate itself (`false` for
 a candidate that is not visible, since it has no centre worth probing). `isVisible` keeps
@@ -1231,11 +1248,23 @@ three indicate no work was done, confirming idempotency.
 
 Dispatch: `dowel:tapir:resize_viewport`
 
-Resize the running Flutter web app viewport via Chrome DevTools Protocol. Requires
-dowel to have been started with `--cdp-port`. Chrome drops the override when the
-DevTools session that sent it detaches, so through this tool it ends when the call
-returns; the CLI's `--hold` flag (`tapir:resize_viewport --hold`, run in the background) keeps
-the session open and is the way to drive the app at the new size.
+Resize the running app: the view of a `flutter-tester` app, or a web app's viewport via
+Chrome DevTools Protocol. Any other device cannot be resized.
+
+On `dowel start --device=flutter-tester` the size is in effect when the call returns and
+stays, through a hot restart too (the size comes back about a second after it, and every
+verb that wakes frames waits for it), until `reset` or the end of the app. It leaves the
+platform alone, and `mobile` and `touch` change nothing there.
+
+In Chrome it requires dowel to have been started with `--cdp-port`. Chrome drops the
+override when the DevTools session that sent it detaches, so through this tool it ends when
+the call returns; the CLI's `--hold` flag (`tapir:resize_viewport --hold`, run in the
+background) keeps the session open and is the way to drive the app at the new size.
+
+`ext.tapir.view` is what the tester path calls; it has no MCP tool or command of its own.
+It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform`
+name), or `reset=true`, answers `{ width, height, dpr, platform }` once the size is in
+effect, and is `refused` (`-32001`) on any other target.
 
 ### Input schema
 
@@ -1246,16 +1275,19 @@ the session open and is the way to drive the app at the new size.
 | `dpr` | number | no | Device pixel ratio (default `1.0`). Use `2.0` for Retina, `3.0` for iPhone Pro. Must be > 0. |
 | `mobile` | boolean | no | Enable mobile device profile. Default `false`. |
 | `touch` | boolean | no | Enable touch event synthesis (browser fires touch events instead of mouse). Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent). When `true`, all other params are ignored. Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. When `true`, all other params are ignored. Default `false`. |
 
 ### Returns
 
-Success: the command's text output, `Viewport override sent: 375x812 @ 3.0x (mobile=true
-touch=true).` followed by a note that the override ends with the call. With `reset: true`:
-`Viewport reset to defaults.`
+Success: the command's text output. In Chrome, `Viewport override sent: 375x812 @ 3.0x
+(mobile=true touch=true).` followed by a note that the override ends with the call; with
+`reset: true`, `Viewport reset to defaults.` On `flutter-tester`, `View set to 375x812 @
+2.0x (android). It stays, through a hot restart too, until --reset or the end of the app.`,
+or `View back to <size> (<platform>).` for a reset.
 
 Errors (the call is reported with `isError`): `CDP not enabled` when the session has no
-`cdpPort`; `A resize needs a positive --width and --height ... or --reset` when neither a size
+`cdpPort` on a target other than `flutter-tester`; on the tester, an unreachable app or
+another project's session, or an app still building or not yet registering `ext.tapir.view`; `A resize needs a positive --width and --height ... or --reset` when neither a size
 nor `reset` is given. An argument the schema does not list, such as the old
 `deviceScaleFactor`, is refused before the command runs.
 
@@ -1370,6 +1402,8 @@ meaningless without the widget it is relative to.
 ### Returns
 
 Success: `{ format: "<jpeg|png>", base64: "<base64>", width: <int>, height: <int> }`.
+`width` and `height` are image pixels, two per logical pixel whatever the device pixel
+ratio.
 
 A hidden or minimised desktop window is woken before the capture, so the image is a fresh
 frame and not the last cached one; the response then carries `framesForced: true`. The CLI
@@ -1639,9 +1673,15 @@ document where each node is annotated with a `[ref=e<N>]` token, its role, label
 bounds, optional `overflow: true` and `typeable: true` sub-lines, and any enricher-contributed
 indented lines.
 
+A node with no label of its own is named by its tooltip, in the tree, in `grep` and on the
+parked-focus line; a non-interactive node with only a tooltip prints as
+`- text "<tooltip>"`. Right after the ref a checkbox or radio shows `[checked]`,
+`[unchecked]` or `[mixed]` (a radio prints the role `checkbox`) and a switch `[on]` or
+`[off]`; `snapshot: "diff"` lists a flipped state as a changed line.
+
 A ref line may end with ` [offscreen]` (the widget lies outside the viewport) and/or
 ` [occluded]` (a hit test at its centre reaches something painted above it), after
-`[ref=e<N>]`. Both are absent on a healthy screen. An offscreen node is never probed for
+`[ref=e<N>]` and any state marker. Both are absent on a healthy screen. An offscreen node is never probed for
 occlusion, and a node with no area carries neither marker.
 
 The ref that holds primary focus is marked ` [focused]`, before those two. While the app is
@@ -1714,7 +1754,7 @@ detached render objects). A button whose host rebuilt it into a shifted slot bet
 
 Success: `{ ref: "<ref>", effect: {kind: "treeChanged", changed: bool} }`. The `effect`
 block is always present: `changed` is true when a measured field differed after the tap
-(the label, value, enabled and checked flags of the target's own semantics subtree, and its
+(the label, value, enabled, checked and toggled flags of the target's own semantics subtree, and its
 enclosing route name), false on no measured change; any other semantics property is not
 compared. `routeChanged: true` is added when the top route of the root navigator, or of the
 navigator holding the tapped widget, changed (a dialog, sheet, menu, or a pushed or popped

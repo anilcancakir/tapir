@@ -69,9 +69,15 @@ Verified live with the window hidden: `tapir:tap`, `tapir:snap`, `tapir:screensh
 
 One caveat remains: an asleep display can still starve frames. `caffeinate -u -t 3` wakes the display; that it fixes tapir's case has not been verified here.
 
+### flutter-tester
+
+A `flutter-tester` app has no window. A hot restart brings back the size of the start, and the view set with [`tapir:resize_viewport`](../commands/index.md#cdp) is applied again about a second later. Every verb that wakes frames waits for it, so a snapshot or screenshot right after the restart sees the set size; the perf verbs, which do not wake frames, do not wait.
+
 ### Web
 
 A hidden Chrome tab has its `requestAnimationFrame` callbacks withheld by the browser, so no lifecycle message can make a frame run there; tapir does not attempt the wake on web, which would cost every verb a 200 ms wait and four lifecycle callbacks in the app for nothing. Verified live with a second tab in front: a tap answered `effect.changed: false` with the `warnings` block (`platform: web`, `lifecycleState: hidden`) and no `framesForced`; after the app tab was activated through CDP the same tap applied. On web the fix stays [`Page.bringToFront`](#the-fallback).
+
+A page that was hot restarted several times can start using a full CPU core or more while nothing moves. Flutter's web engine keeps the drawing surface of every earlier run; once the browser's limit on WebGL contexts is reached, old and new surfaces keep taking the context from each other. Seen after five to eight hot restarts in headless Chrome on Flutter 3.50. `tapir:settle` still answers settled, because the app asks for no frames. Run `dowel restart` to clear it; a CDP reload of the page can end the session. A `flutter-tester` app has no WebGL and is not affected.
 
 ### Bounded settling
 

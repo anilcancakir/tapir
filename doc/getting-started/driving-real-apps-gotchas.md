@@ -125,7 +125,7 @@ positives when you are checking whether YOUR action raised something new.
 ## 5. restart preserves the CDP port
 
 When dowel was started with `--cdp-port` (the web path that backs
-`tapir:screenshot` CDP fallback, `tapir:resize_viewport`, `tapir:device_profile`), a naive restart
+`tapir:screenshot` CDP fallback, `tapir:resize_viewport` and `tapir:device_profile` in Chrome), a naive restart
 used to drop the port, breaking those CDP-routed tools until you restarted with
 the flag again.
 

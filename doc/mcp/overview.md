@@ -49,7 +49,7 @@ alphabetically; each link jumps to the per-tool entry in [tool-reference.md](too
 | [`tapir_clear`](tool-reference.md#tapir_clear) | Empty the `TextEditingController` of a resolved text field. |
 | [`tapir_close_app`](tool-reference.md#tapir_close_app) | Request a graceful shutdown via `SystemNavigator.pop()`. |
 | [`tapir_console`](tool-reference.md#tapir_console) | Read recent log entries: tapir's `debugPrint` capture, plus crumbs when it is wired. |
-| [`tapir_device_profile`](tool-reference.md#tapir_device_profile) | Emulate a named device profile via CDP. |
+| [`tapir_device_profile`](tool-reference.md#tapir_device_profile) | Emulate a named device profile, on `flutter-tester` or in Chrome via CDP. |
 | [`tapir_dismiss_modals`](tool-reference.md#tapir_dismiss_modals) | Pop every modal route above the first persistent route. |
 | [`tapir_double_click`](tool-reference.md#tapir_double_click) | Double-click a widget by ref. |
 | [`tapir_drag`](tool-reference.md#tapir_drag) | Drag from one widget to another by ref. |
@@ -72,7 +72,7 @@ alphabetically; each link jumps to the per-tool entry in [tool-reference.md](too
 | [`tapir_perf_trace`](tool-reference.md#tapir_perf_trace) | Write the last closed session as a Chrome Trace JSON file. |
 | [`tapir_press_key`](tool-reference.md#tapir_press_key) | Press a hardware key with optional modifiers. |
 | [`tapir_reset_overlays`](tool-reference.md#tapir_reset_overlays) | Reset overlays: dismiss modals + Escape + Cancel-tap fallback (idempotent). |
-| [`tapir_resize_viewport`](tool-reference.md#tapir_resize_viewport) | Resize the web viewport via CDP. |
+| [`tapir_resize_viewport`](tool-reference.md#tapir_resize_viewport) | Resize a `flutter-tester` app's view, or a web viewport via CDP. |
 | [`tapir_right_click`](tool-reference.md#tapir_right_click) | Fire a right (secondary mouse) click. |
 | [`tapir_run`](tool-reference.md#tapir_run) | Run several tapir verbs in one call. |
 | [`tapir_screenshot`](tool-reference.md#tapir_screenshot) | Capture a screenshot of the running app. |
@@ -112,7 +112,8 @@ dispatch path. Tapir uses two:
   stdin FIFO and tail-polling the log for the reload marker, so it needs a session started by
   `dart run tapir start` (plain `flutter run` has no FIFO). And
   `tapir_resize_viewport` / `tapir_device_profile` drive Chrome DevTools Protocol on the
-  host's Chromium subprocess. The substrate routes them through the CLI command instead so
+  host's Chromium subprocess, or, for a `flutter-tester` app, dial its VM Service and call
+  `ext.tapir.view`. The substrate routes them through the CLI command instead so
   the orchestration runs outside the target isolate.
 
 Both paths return MCP `CallToolResult` content; the agent sees no difference at the JSON-RPC

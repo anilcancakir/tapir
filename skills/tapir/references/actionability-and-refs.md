@@ -20,7 +20,7 @@ How to recover when an action is refused or a ref goes stale: the gate step by s
 
 The element behind the ref has no render object, or Flutter reports it inactive. Reason `defunct (element no longer mounted)`; an element that is still mounted but detached gives `defunct (element no longer attached to a render object)`. Both texts are frozen, word for word, so you may branch on the whole reason or on `defunct`.
 
-The node left the tree (navigation, list rebuild, conditional render). A labelled `e<N>` has already been tried for relocation by then (see below), so `defunct` means the namesake count or the route changed, or the ref had no label. Re-snap and pick a fresh ref. A `q<N>` that matches nothing fails as a stale handle instead.
+The node left the tree (navigation, list rebuild, conditional render). A labelled `e<N>` has already been tried for relocation by then (see below), so `defunct` means the namesake count or the route changed, or the ref had no label or tooltip. Re-snap and pick a fresh ref. A `q<N>` that matches nothing fails as a stale handle instead.
 
 ### 1. Enabled
 
@@ -100,7 +100,7 @@ Call `tapir_find` or `tapir_observe` again with broader or different predicates;
 
 - Minted by `tapir_snap`, one per interactive Semantics node (button, textbox, checkbox, link, heading, image). The same node in consecutive snaps keeps its token.
 - Resolved against the element captured at snap time, so it goes stale when that node unmounts.
-- A labelled ref carries a binding: a label query, its index, and the number of nodes with that label at snap time. When the element is gone the action re-runs the query and trusts the hit only if the live tree has the same number of namesakes on the same route; the ref then points at the new control and the response lists it in `reresolved`. A different count (a list that grew or shrank) or another route fails as `defunct`. The query has no role, so a node of another role with the same label in the same slot could match.
+- A labelled ref (here and below, a control with no label counts under its tooltip) carries a binding: a label query, its index, and the number of nodes with that label at snap time. When the element is gone the action re-runs the query and trusts the hit only if the live tree has the same number of namesakes on the same route; the ref then points at the new control and the response lists it in `reresolved`. A different count (a list that grew or shrank) or another route fails as `defunct`. The query has no role, so a node of another role with the same label in the same slot could match.
 - Use one right after the snap that minted it, on a static screen, for a one-off action.
 
 ### `q<N>`, query handles
@@ -123,7 +123,7 @@ tapir_tap  { ref: "text=Save" }
 tapir_fill { ref: "text=Email", text: "a@example.com" }
 ```
 
-- `text=` is an exact, case-sensitive match on a semantics label or a `Text`; `key=` compares like `tapir_find`'s `key`. The value starts after the first `=`.
+- `text=` is an exact, case-sensitive match on a semantics label (the tooltip when there is none) or a `Text`; `key=` compares like `tapir_find`'s `key`. The value starts after the first `=`.
 - Only the active route(s) count. Covered routes, `Offstage` subtrees, hidden `IndexedStack` children and kept-alive tab pages are skipped. A list row that is built but scrolled out of view counts, and the gate scrolls to it; a row that is not built yet does not, so scroll first.
 - A page under a dialog still counts, and the gate then answers `obscured`. When the dialog shows the same label, `text=` takes the dialog's.
 - One interactive match beats plain text: a title and a button that both read "Delete" give the button.

@@ -19,7 +19,7 @@ Every `tapir:*` command `TapirDowelProvider.commands()` registers, run from a sh
 | `./bin/dowel <cmd>` | The default once `tapir:install` built it: an AOT binary that rebuilds itself when stale |
 | `dart run tapir <cmd>` | Before `./bin/dowel` exists; loads the tapir commands itself, slower to start |
 
-Start the app with dowel (`./bin/dowel start --device=<dev>`, add `--cdp-port=9222` on web) so the connected commands can find it.
+Start the app with dowel so the connected commands can find it: `./bin/dowel start --device=flutter-tester` for a test (no window, no browser). Use `--device=chrome --cdp-port=9222 --headless` instead when the user asks or the thing under test cannot run on the tester, and `--device=<dev>` for a native app.
 
 ## Output and exit codes
 
@@ -42,6 +42,7 @@ Exit `0` is success and `1` is failure, including the verdicts a summary would h
 | `tapir:tap`, `tapir:fill`, `tapir:press_key`, `tapir:navigate` with `--until` | The text did not appear, or the response has no `untilMatched` (the app runs an older tapir); with `--json` too. The action was sent: take a snapshot, do not repeat it. An unverified `fill` reports that instead, and then exits 1 in every output mode |
 | `tapir:set_checkbox` | `effect.verified` is false (the summary names the value read back); `--json` and `--includeSnapshot` print the response and exit 0 |
 | `tapir:hot_reload_and_snap` | `reloaded` is false (the JSON is still printed): a compile error, or no reload line in the `flutter run` log within 10 seconds |
+| `tapir:resize_viewport`, `tapir:device_profile` | Bad input, no `cdpPort` on a target other than `flutter-tester`, or on the tester an unreachable app or another project's session. A tester app still building, or not yet registering `ext.tapir.*`, exits `75` |
 | `tapir:perf_end` | The report is `refused` (the engine drew nothing; no metrics) |
 | `tapir:perf_compare` | An error-level regression |
 | `tapir:perf_campaign` | Any scenario failed |
@@ -81,7 +82,9 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:find --key="login-submit"
 ```
 
-`tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to the target widget and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers widget captures, because a full-viewport browser capture carries no frame signal.
+A node with no label prints and is found under its tooltip, and `tapir:snap` marks a control's state after the ref (`[checked]`, `[unchecked]`, `[mixed]`, `[on]`, `[off]`; `tapir:observe` adds `state`).
+
+An in-app capture (every target except a `--cdp-port` web session) is two image pixels per logical pixel, whatever the device pixel ratio. `tapir:screenshot` takes `--format=jpeg|png` and `--quality`; without `--format` the format follows the `-o` extension, and a mismatch warns. On web with a `cdpPort` it falls back to CDP `Page.captureScreenshot`, clipped to the target widget and `--rect`. `--strict` exits 1 without writing the file when the app is not producing frames (the stale-frame banner); on web it only covers widget captures, because a full-viewport browser capture carries no frame signal.
 
 ### Pointer
 
@@ -175,17 +178,20 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 
 `tapir:run` runs the steps in one process and one VM connection, prints one `[i/n] <step> ok: <first line>` per step and then the last step's output, and stops at the first failure with `step N failed (exit C): <step>` and that exit code; `--continue` runs every step and exits with the first non-zero code. A step whose `--until` text did not appear is a failed step.
 
-### Viewport and devices (web, needs `--cdp-port`)
+### Viewport and devices (flutter-tester, or Chrome with `--cdp-port`)
 
 ```bash
-./bin/dowel tapir:device_profile --list                     # no Chrome needed
+./bin/dowel tapir:device_profile --list                     # no app needed
 ./bin/dowel tapir:device_profile --preset=iphone-15-pro
 ./bin/dowel tapir:device_profile --reset
-./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=3.0 --mobile --touch --hold &
+./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=2   # flutter-tester
+./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=3.0 --mobile --touch --hold &   # Chrome
 ./bin/dowel tapir:resize_viewport --reset
 ```
 
-An `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive.
+On `flutter-tester` a resize sets size and pixel ratio (`--dpr` defaults to 1) and leaves the platform alone; a preset also sets the platform (iPhone and iPad iOS, Pixel android, desktop macOS). The view stays, through a hot restart too, until `--reset` (the size and platform of the start) or the end of the app, and `--mobile`, `--touch` and `--hold` change nothing there. Any other device cannot be resized. Neither verb can be a `tapir:run` step.
+
+In Chrome an `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive.
 
 ## Performance
 

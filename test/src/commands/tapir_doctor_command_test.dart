@@ -1058,6 +1058,20 @@ Future<void> main() async {
       expect(output.content, contains('CDP session: Skipped'));
     });
 
+    test('does not ask a flutter-tester session for a cdpPort', () async {
+      TapirDoctorCommand.stateFileReader = () async => <String, dynamic>{
+        'device': 'flutter-tester',
+      };
+
+      final output = BufferedOutput();
+      await TapirDoctorCommand().handle(
+        DowelContext.bare(MapInput(const {}), output),
+      );
+
+      expect(output.content, contains('CDP session: Skipped (flutter-tester'));
+      expect(output.content, isNot(contains('--cdp-port')));
+    });
+
     test('warns when the recorded port is unreachable', () async {
       TapirDoctorCommand.stateFileReader = () async => <String, dynamic>{
         'cdpPort': 9333,

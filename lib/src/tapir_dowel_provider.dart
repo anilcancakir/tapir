@@ -327,7 +327,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'tapir_tap to focus the field.\n'
           '- Every response carries an `effect` block: '
           '`{kind: "treeChanged", changed: bool}`. `changed` measures only '
-          'the label, value, enabled and checked flags of the target\'s own '
+          'the label, value, enabled, checked and toggled flags of the target\'s own '
           'semantics subtree and its enclosing route name; `false` means no '
           'measured change, not that nothing happened. `routeChanged: true` '
           'is added when the top route of the root navigator, or of the '
