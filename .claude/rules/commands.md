@@ -25,7 +25,7 @@ An MCP tool routes through `dowel:tapir:*` instead of an `ext.tapir.*` call when
 
 - Targeting a widget takes `--ref=<eN|qN>`, `--find=<label>` or `--find-key=<key>`: declare them with `addRefOptions` and read them with `requireRefOption` (`readRefOption` when the target is optional), never with `mandatory: true`, which `--find` could not satisfy. Waiting commands take `--timeoutMs`. `tapir:screenshot` infers png or jpeg from `--output` unless `--format` is given.
 - `--json` (`addJsonFlag`, `wantsJson`, `emitEnvelope` in `json_output.dart`) prints the full envelope; without it, a summary command prints one honest line. The summary reads the verdict, not just the dispatch: `effect.verified`, `navigated`, `popped`, `effect.changed`. Warnings go to stderr, the payload to stdout.
-- Exit codes: 0 success, the verb's own code on a refusal, 1 for bad input, 3 when the call throws (dowel's dispatcher maps any throw to it), 75 (`DowelCommand.exitTryAgain`) when `ext.tapir.*` is not registered yet.
+- Exit codes: 0 success, the verb's own code on a refusal, 1 for bad input, 3 when the call throws (dowel's dispatcher maps any throw to it), 75 (`DowelCommand.exitTryAgain`) when `ext.tapir.*` is not registered yet. A missed `--until` (`until_option.dart`) exits 1, with `--json` too.
 - Call the extension through `callExtensionVisible` (`web_visibility.dart`) and finish with `reportFrameWarning`, so a hidden web tab is recovered over CDP. Read-only verbs pass `retry: true`; a verb that acts is never repeated.
 
 ## MCP descriptors

@@ -16,6 +16,7 @@ import 'ext_pointer.dart';
 import 'ext_screenshot.dart';
 import 'ext_scroll.dart';
 import 'ext_semantics_hold.dart';
+import 'ext_settle.dart';
 import 'ext_snapshot.dart';
 import 'ext_text_input.dart';
 import 'ext_wait_find.dart';
@@ -45,6 +46,8 @@ import 'ext_wait_find.dart';
 ///
 /// Step 3.4 adds `ext.tapir.wait_for_network_idle` INSIDE
 /// [registerWaitFindExtensions]; no new aggregator call needed there either.
+/// [registerSettleExtension] registers ext.tapir.settle, the wait for the
+/// screen to stop drawing.
 ///
 /// Step 3.5 additions:
 /// - [registerConsoleExtensions]: ext.tapir.console — crumbs log reader.
@@ -76,6 +79,7 @@ void registerAllTapirExtensions() {
   registerScrollExtensions();
   registerScreenshotExtension();
   registerWaitFindExtensions();
+  registerSettleExtension();
   registerModalRouterExtension();
   registerNavigationExtensions();
   registerEvaluateExtension();

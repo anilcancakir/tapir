@@ -1311,11 +1311,15 @@ after_start:
           );
 
           expect(code, 0);
+          // An explicit false beats DOWEL_HEADLESS and DOWEL_BACKGROUND, and a
+          // headless or background app measures differently.
           expect(host.starts.single, <String, dynamic>{
             'device': 'chrome',
             'cdp-port': '9333',
             'profile-static': false,
             'flutter-arg': <String>[],
+            'headless': false,
+            'background': false,
           });
           expect(host.perfRuns.single, <String, dynamic>{
             'scenario': '${dir.path}/scenarios/a.yaml',

@@ -80,6 +80,11 @@ void main() {
       expect(source, contains('registerSemanticsHoldExtension();'));
     });
 
+    test('calls registerSettleExtension()', () {
+      expect(source, contains("import 'ext_settle.dart';"));
+      expect(source, contains('registerSettleExtension();'));
+    });
+
     test(
       'registers ext.tapir.boot_id last, so it answers only after the rest',
       () {

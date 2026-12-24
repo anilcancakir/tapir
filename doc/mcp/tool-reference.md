@@ -49,6 +49,7 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_scroll](#tapir_scroll)
 - [tapir_select_option](#tapir_select_option)
 - [tapir_set_checkbox](#tapir_set_checkbox)
+- [tapir_settle](#tapir_settle)
 - [tapir_snap](#tapir_snap)
 - [tapir_tap](#tapir_tap)
 - [tapir_triple_click](#tapir_triple_click)
@@ -1545,6 +1546,46 @@ exit 0. The command takes the two gate inputs as `--[no-]checkStable` and
 
 ```json
 { "name": "tapir_set_checkbox", "arguments": { "ref": "e4", "value": "true" } }
+```
+
+---
+
+<a name="tapir_settle"></a>
+## tapir_settle
+
+Dispatch: `ext.tapir.settle`
+
+Wait until the running app stops drawing frames. For a change whose text is not known: when it
+is, use `until` on the action or [`tapir_wait_for`](#tapir_wait_for). Samples every 100 ms until
+no frame is scheduled and no transient callback runs for 300 ms. On iOS a focused text field
+animates its caret for as long as it has focus, so that one callback does not count; a second
+animation beside it does.
+
+It watches frames only: a request in flight or a timer can still change the screen.
+`tapir_wait_for_network_idle` is the wait for requests.
+
+### Input schema
+
+| Parameter | Type | Required | Description |
+|:---|:---|:---|:---|
+| `timeoutMs` | integer | no | Timeout in milliseconds. Default `3000`; a value that is not an integer takes the default. A quiet window that is open at the deadline is allowed to finish, up to 300 ms late. |
+
+### Returns
+
+`{ settled: <bool>, elapsedMs: <int>, networkObserved: false, reason?: <string> }`.
+`networkObserved` is always `false`. Not settling is a normal result, not an MCP error, so check
+`settled` (the CLI, `tapir:settle`, exits 1 in that case). `reason` is present when `settled` is
+false:
+
+| `reason` | Meaning |
+|:---|:---|
+| `animation still running` | A frame or animation was still pending at the deadline; an endless spinner never settles. |
+| `frames disabled` | The app draws no frames (hidden and not woken: web, a `detached` app, `TAPIR_FORCE_FRAMES=false`), so it only looks still. Read first. |
+
+### Example call
+
+```json
+{ "name": "tapir_settle", "arguments": { "timeoutMs": 5000 } }
 ```
 
 ---

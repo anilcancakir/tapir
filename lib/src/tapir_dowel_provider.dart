@@ -37,6 +37,7 @@ import 'commands/tapir_screenshot_command.dart';
 import 'commands/tapir_scroll_command.dart';
 import 'commands/tapir_select_option_command.dart';
 import 'commands/tapir_set_checkbox_command.dart';
+import 'commands/tapir_settle_command.dart';
 import 'commands/tapir_snap_command.dart';
 import 'commands/tapir_tap_command.dart';
 import 'commands/tapir_type_command.dart';
@@ -158,6 +159,8 @@ class TapirDowelProvider extends DowelServiceProvider {
     // Step 3.4: network-idle waiter wired against
     // CrumbsStore.pendingHttpCount via pendingHttpCountReader.
     TapirWaitForNetworkIdleCommand(),
+    // The wait for the screen to stop drawing, when no text is known.
+    TapirSettleCommand(),
     // Step 3.5: crumbs readers + double-click + checkbox setter.
     TapirConsoleCommand(),
     TapirExceptionsCommand(),
@@ -1217,6 +1220,41 @@ class TapirDowelProvider extends DowelServiceProvider {
         'additionalProperties': false,
       },
       extensionMethod: 'ext.tapir.wait_for_network_idle',
+    ),
+    // ---------------------------------------------------------------------
+    // Settle: waits for the screen to stop drawing. Frames only.
+    // ---------------------------------------------------------------------
+    McpToolDescriptor(
+      name: 'tapir_settle',
+      description:
+          'Wait until the running app stops drawing frames, so the '
+          'screen has stopped changing.\n'
+          '\n'
+          'Samples the engine every 100 ms until no frame is scheduled and no '
+          'animation runs for 300 ms. The caret of a focused iOS field does '
+          'not count. It watches frames only, so `networkObserved` is always '
+          'false: a request in flight or a timer can still change the screen. '
+          'When the text you expect is known, use `until` on the action or '
+          'tapir_wait_for instead.\n'
+          '\n'
+          'Usage:\n'
+          '- Optional `timeoutMs` (default 3000) caps the wait.\n'
+          '- Returns `{ settled, elapsedMs, networkObserved: false, reason? }`. '
+          'Not settling is a normal result, not an error: check `settled`.\n'
+          '- `reason` is `animation still running`, or `frames disabled` when '
+          'the app is hidden and could not be woken (it draws nothing, so it '
+          'only looks still).',
+      inputSchema: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'timeoutMs': <String, dynamic>{
+            'type': 'integer',
+            'description': 'Timeout in milliseconds (default 3000).',
+          },
+        },
+        'additionalProperties': false,
+      },
+      extensionMethod: 'ext.tapir.settle',
     ),
     // ---------------------------------------------------------------------
     // 19. Console: reads tapir's debugPrint capture, plus crumbs when wired.

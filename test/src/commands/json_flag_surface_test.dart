@@ -40,6 +40,7 @@ void main() {
     'tapir:close_app',
     'tapir:wait_for',
     'tapir:wait_for_network_idle',
+    'tapir:settle',
     'tapir:perf_begin',
     'tapir:perf_end',
     'tapir:perf_insight',

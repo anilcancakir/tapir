@@ -112,6 +112,7 @@ dart run tapir tapir:wait_for --text="Welcome back" --timeoutMs=5000
 |:---|:---|
 | `tapir:wait_for` | Waits for `--text`, `--textGone` or `--expression` |
 | `tapir:wait_for_network_idle` | Waits until in-flight HTTP requests stay at zero for `--idleMs` |
+| `tapir:settle` | When no text is known (else `--until` or `tapir:wait_for`), waits until the screen stops drawing, instead of a fixed `sleep`; frames only, so a request or timer can still change it; exits 1 when not settled |
 | `tapir:observe` | A flat candidate list of interactive widgets with `q<N>` handles: observe once, act many times (no model call inside tapir) |
 | `tapir:console`, `tapir:exceptions` | In-app `debugPrint` output and `FlutterError`s, overflow included; `--since=<iso8601>` scopes errors to one action; `--grep` and `--logger` narrow the console buffer |
 | `tapir:get_routes` | The router's location and the top page (`tapir:navigate` and `tapir:navigate_back` change it) |

@@ -76,6 +76,7 @@ Keyboard-shaped actions. `tapir:type` emits a character sequence; `tapir:press_k
 | `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
 | `tapir:wait_for` | Wait for a text, text-gone, or expression condition in the running app. | connected | ext.tapir.wait_for |
 | `tapir:wait_for_network_idle` | Wait until the running app reports zero in-flight HTTP requests for a contiguous idleMs window. | connected | ext.tapir.wait_for_network_idle |
+| `tapir:settle` | Wait until no frame is scheduled and no animation runs for 300 ms (`--timeoutMs`, default 3000), for a change whose text is not known; `--until` and `tapir:wait_for` come first. Frames only: requests and timers are not watched. Exits 1 when not settled, with `--json` too. | connected | ext.tapir.settle |
 
 <a name="navigation"></a>
 ## Navigation

@@ -14,8 +14,8 @@ void main() {
       cmds = TapirDowelProvider().commands();
     });
 
-    test('returns exactly 42 commands', () {
-      expect(cmds, hasLength(42));
+    test('returns exactly 43 commands', () {
+      expect(cmds, hasLength(43));
     });
 
     test('registers tapir:run as a connected command', () {
@@ -54,6 +54,7 @@ void main() {
           'TapirFindCommand',
           // Step 3.4.
           'TapirWaitForNetworkIdleCommand',
+          'TapirSettleCommand',
           // Step 3.5.
           'TapirConsoleCommand',
           'TapirExceptionsCommand',
@@ -92,8 +93,8 @@ void main() {
     // Length
     // -------------------------------------------------------------------------
 
-    test('returns exactly 40 descriptors', () {
-      expect(tools, hasLength(40));
+    test('returns exactly 41 descriptors', () {
+      expect(tools, hasLength(41));
     });
 
     // -------------------------------------------------------------------------
@@ -127,6 +128,7 @@ void main() {
           'tapir_find',
           // Step 3.4.
           'tapir_wait_for_network_idle',
+          'tapir_settle',
           // Step 3.5.
           'tapir_console',
           'tapir_exceptions',
@@ -230,6 +232,7 @@ void main() {
           byName['tapir_wait_for_network_idle'],
           equals('ext.tapir.wait_for_network_idle'),
         );
+        expect(byName['tapir_settle'], equals('ext.tapir.settle'));
         // Step 3.5.
         expect(byName['tapir_console'], equals('ext.tapir.console'));
         expect(byName['tapir_exceptions'], equals('ext.tapir.exceptions'));
@@ -816,6 +819,25 @@ void main() {
       );
       expect(wait.description, contains('magic_devtools'));
       expect(wait.description, isNot(contains("crumbs's `MagicHttp")));
+    });
+
+    test('tapir_settle claims frames only and points to the text waits', () {
+      final settle = tools.firstWhere((t) => t.name == 'tapir_settle');
+      final properties =
+          settle.inputSchema['properties'] as Map<String, dynamic>;
+
+      expect((properties['timeoutMs'] as Map)['type'], 'integer');
+      // A frame-quiet screen says nothing about what is still on its way.
+      expect(
+        settle.description,
+        allOf(
+          contains('`networkObserved`'),
+          contains('request in flight or a timer'),
+          contains('tapir_wait_for'),
+          contains('`until`'),
+          contains('caret'),
+        ),
+      );
     });
 
     test('the click variants say their snapshot default is true', () {

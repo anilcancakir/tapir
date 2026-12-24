@@ -127,6 +127,7 @@ For a visual check, `tapir_screenshot { ref: "e7", format: "png" }` before and a
 - Start every run with `./bin/dowel tapir:doctor`; its session-ownership and CDP checks catch the two failures that look like a broken app.
 - Give each git worktree its own `dowel start` and ports. dowel keys sessions by project root and falls back to `~/.dowel/state.json` (whichever app started last) when the project has none, so a worktree without its own session drives someone else's app, successfully.
 - A success is dispatch, not effect: read `effect`, and on the CLI let `tapir:fill` and `tapir:type` fail on an unverified write.
+- Never `sleep` between steps. Name an `until` text first; when you know none, call `tapir_settle` (`tapir:settle`), which returns once the screen stops drawing. It does not wait for requests or timers.
 - Pick an `until` text that only the result shows: with `alreadyPresent: true` a match proves nothing. After `untilMatched: false` the action has run, so snapshot instead of repeating it.
 - Take a plain `tapir:snap` before the first `--snapshot=diff`, or that diff is the full tree.
 - A `tapOwner` sub-line marks a merged boundary whose centre is not its control; `tapir:tap` goes to the control and says `retargeted`. A `tapPointOutsideOwner` warning means it could not: check with `tapir:snap`.

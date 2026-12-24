@@ -30,13 +30,14 @@ Default output depends on the verb:
 - JSON for `tapir:find`, `tapir:observe`, `tapir:get_routes`, `tapir:console`, `tapir:exceptions`, `tapir:reset_overlays` and `tapir:hot_reload_and_snap`.
 - A file for `tapir:screenshot` (`-o` is required) and `tapir:perf_trace` (prints the path).
 
-`--json` prints the raw envelope instead of the summary. It exists on `snap`, `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `fill`, `type`, `clear`, `press_key`, `focus`, `blur`, `scroll`, `set_checkbox`, `select_option`, `navigate`, `navigate_back`, `close_app`, `wait_for`, `wait_for_network_idle` and the perf verbs except `perf_trace`. Use it whenever output feeds a tool: `tapir:snap --json` is the way to read `grepLiteral`, `warnings`, `framesForced` and `renderErrors`.
+`--json` prints the raw envelope instead of the summary. It exists on `snap`, `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `fill`, `type`, `clear`, `press_key`, `focus`, `blur`, `scroll`, `set_checkbox`, `select_option`, `navigate`, `navigate_back`, `close_app`, `wait_for`, `wait_for_network_idle`, `settle` and the perf verbs except `perf_trace`. Use it whenever output feeds a tool: `tapir:snap --json` is the way to read `grepLiteral`, `warnings`, `framesForced` and `renderErrors`.
 
 Exit `0` is success and `1` is failure, including the verdicts a summary would hide:
 
 | Command | Exits 1 when |
 |:---|:---|
 | `tapir:wait_for`, `tapir:wait_for_network_idle` | The condition never resolved |
+| `tapir:settle` | `settled` is false (the line names the `reason`); with `--json` too |
 | `tapir:fill`, `tapir:type` | `effect.verified` is false (the summary names what the field holds); `--json` and `--includeSnapshot` print the response and exit 0 |
 | `tapir:tap`, `tapir:fill`, `tapir:press_key`, `tapir:navigate` with `--until` | The text did not appear, or the response has no `untilMatched` (the app runs an older tapir); with `--json` too. The action was sent: take a snapshot, do not repeat it. An unverified `fill` reports that instead, and then exits 1 in every output mode |
 | `tapir:set_checkbox` | `effect.verified` is false (the summary names the value read back); `--json` and `--includeSnapshot` print the response and exit 0 |
@@ -135,7 +136,10 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:wait_for --textGone="Loading" --timeoutMs=10000
 ./bin/dowel tapir:wait_for --expression="Order placed"      # matched as text, not evaluated
 ./bin/dowel tapir:wait_for_network_idle --idleMs=800 --timeoutMs=8000 --pollIntervalMs=200
+./bin/dowel tapir:settle --timeoutMs=5000                   # no text to wait for: the screen stops drawing
 ```
+
+`settle` is for a change whose text you do not know (`--until` and `wait_for` come first). It exits 0 once no frame is scheduled and no animation runs for 300 ms (a focused iOS field's caret does not count), and 1 with a `reason` otherwise: `animation still running`, or `frames disabled` for a hidden app that could not be woken. It watches frames only, so a request or a timer can still change the screen.
 
 `wait_for_network_idle` reads the in-flight count through `pendingHttpCountReader`, which an app can replace with its own counter or point at the separate `crumbs` package (`() => CrumbsStore.pendingHttpCount`). The count is zero unless an adapter or a reader the app installs reports one (`MagicHttpFacadeAdapter` from `magic_devtools` is one; an interceptor that only calls `CrumbsStore.recordHttp` counts nothing), so without that it succeeds after `ceil(idleMs / pollIntervalMs)` consecutive zero samples (about `idleMs`; the first sample counts, and a request that starts and finishes between two samples is not seen). `timeoutMs` is checked only after a poll sample, so a window that completes at or after `timeoutMs` still succeeds, and a timeout needs `timeoutMs` to run out before the window completes (200 ms or less with the defaults); with no reader or adapter installed, assume it always reports idle.
 
