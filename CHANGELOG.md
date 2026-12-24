@@ -8,6 +8,8 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-25
+
 ### Changed
 
 - **The skill says when to end a session.** An agent stops each session as soon as its check is done, because on a large app a live one can hold about 2 GB of memory, and `dowel stop` also ends a `tapir:resize_viewport --hold` left in the background. (`skills/tapir/SKILL.md`, `skills/tapir/references/cli-commands.md`)
@@ -687,7 +689,8 @@ Initial public release of `fluttersdk_dusk`. E2E driver for Flutter apps. Snapsh
 
 `DuskSnapshotEnricher` typedef, `DuskPlugin.install` / `DuskPlugin.enrichers` / `DuskPlugin.registerNavigateAdapter`, `RefRegistry` public methods (`register`, `lookup`, `registerQuery`, `lookupQuery`, `disposeAll`, `resetForTesting`), and every MCP tool name / `ext.dusk.*` extension name are part of the public 0.0.1 contract. Future releases keep these stable across the 0.x line; any change requires a coordinated bump with `magic` + `wind`.
 
-[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.2.0...HEAD
+[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.2.1...HEAD
+[1.2.1]: https://github.com/anilcancakir/tapir/compare/1.2.0...1.2.1
 [1.2.0]: https://github.com/anilcancakir/tapir/compare/1.1.1...1.2.0
 [1.1.1]: https://github.com/anilcancakir/tapir/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/anilcancakir/tapir/compare/1.0.2...1.1.0
