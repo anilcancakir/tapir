@@ -1360,7 +1360,7 @@ it runs every step and reports the first failure. A step with `--until=<text>` w
 not appear fails this way, although its action was sent: do not repeat it. A step cannot be another `tapir_run`, nor a
 verb that does not run on the connected app (resize_viewport, device_profile, install, doctor, perf_campaign,
 perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--find`,
-`--key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
+`--find-key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
 snapshot.
 
 ### Example call
