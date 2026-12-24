@@ -5,7 +5,7 @@ import 'package:dowel/dowel.dart';
 import 'package:meta/meta.dart';
 
 import '../cdp/cdp_client.dart';
-import '../utils/chrome_reaper.dart';
+import '../utils/chrome_pid.dart';
 import 'tapir_install_command.dart';
 import 'tapir_resize_viewport_command.dart' show isFlutterTesterSession;
 
@@ -101,8 +101,8 @@ final class TapirAppReport {
 ///      30 s means a hot-restart spawned a fresh Chrome after the CLI wrote
 ///      state.json ; the cached isolate id will be stale, so we WARN. The
 ///      check downgrades to an INFO "Skipped" row when no state.json exists,
-///      no Chrome can be found, or the lstart probe fails (POSIX-only;
-///      Windows skips through the chrome_reaper's session-scoped warning).
+///      no Chrome can be found (always on Windows, where the PID probe
+///      returns null), or the lstart probe fails.
 ///   2 to 4 ask the running app over the session's VM Service ([appProbe],
 ///      an `ext.tapir.boot_id` call), once more after
 ///      [registrationRetryDelay] when it registers no `ext.tapir.*`; with no

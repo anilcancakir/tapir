@@ -8,6 +8,14 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- **The skill says when to end a session.** An agent stops each session as soon as its check is done, because on a large app a live one can hold about 2 GB of memory, and `dowel stop` also ends a `tapir:resize_viewport --hold` left in the background. (`skills/tapir/SKILL.md`, `skills/tapir/references/cli-commands.md`)
+
+### Removed
+
+- **The Chrome reaper that nothing called.** `captureChromeProfileDir`, `killChromeAndProfile` and `reapOrphans` were internal and had no caller: `dowel stop` ends the Chrome it started, while `reapOrphans` would have killed every Chrome that Flutter launched on the machine, other sessions' included. The PID probe that `tapir:doctor` uses stays, in `chrome_pid.dart`, and the doctor's output is unchanged. (`lib/src/utils/chrome_pid.dart`)
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

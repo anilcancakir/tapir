@@ -191,7 +191,7 @@ An in-app capture (every target except a `--cdp-port` web session) is two image 
 
 On `flutter-tester` a resize sets size and pixel ratio (`--dpr` defaults to 1) and leaves the platform alone; a preset also sets the platform (iPhone and iPad iOS, Pixel android, desktop macOS). The view stays, through a hot restart too, until `--reset` (the size and platform of the start) or the end of the app, and `--mobile`, `--touch` and `--hold` change nothing there. Any other device cannot be resized. Neither verb can be a `tapir:run` step.
 
-In Chrome an `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive.
+In Chrome an `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive. It ends when Chrome closes, so `dowel stop` ends it too.
 
 ## Performance
 
