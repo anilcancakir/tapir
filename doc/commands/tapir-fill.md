@@ -23,9 +23,11 @@ dart run tapir tapir:fill (--find=<label> | --find-key=<key> | --ref=<eN|qN>) --
                                     [--snapshot=full|diff|none]
                                     [--[no-]checkStable]
                                     [--[no-]checkReceivesEvents]
+                                    [--until=<text>]
+                                    [--untilTimeoutMs=<n>]
 ```
 
-`tapir:fill` requires a running Flutter session (`CommandBoot.connected`). It dials the VM Service URI, calls `ext.tapir.fill`, and prints either a one-line success (`Filled <ref>`) or the full JSON envelope when `--includeSnapshot` is set.
+`tapir:fill` requires a running Flutter session (`CommandBoot.connected`). It dials the VM Service URI, calls `ext.tapir.fill`, and prints a one-line summary (`Filled <ref>`), or the full JSON envelope with `--json` or `--includeSnapshot` (with `--until`, `--includeSnapshot` prints the summary and then the tree).
 
 ---
 
@@ -42,6 +44,8 @@ dart run tapir tapir:fill (--find=<label> | --find-key=<key> | --ref=<eN|qN>) --
 | `--snapshot` | `full`, `diff` or `none` | (none) | no | Print the post-fill snapshot after the one-line summary and override `--includeSnapshot`. `diff` prints only the lines the fill changed since your last unfiltered snapshot (a `tapir:snap` or an earlier action), as `- old` then `+ new` per changed row, with a `(K of N lines changed)` footer; with no baseline yet it prints the full text. Over MCP this is the `snapshot` enum on `tapir_fill`. |
 | `--checkStable` | flag | `true` | no | Run the Stable (2-frame rect-unchanged) actionability gate during the type step. |
 | `--checkReceivesEvents` | flag | `true` | no | Run the Receives-Events (front-most hit-test) actionability gate during the type step. |
+| `--until` | string | (none) | no | After a fill that stuck, wait for a `Text` with exactly this value on the active route (a validation message, a search result); exit `1` when it does not appear. Same rules as [`tapir:tap --until`](tapir-tap.md#waiting-for-the-result). |
+| `--untilTimeoutMs` | int | `3000` | no | Timeout in milliseconds for `--until`. |
 
 Give exactly one of `--ref`, `--find` and `--find-key`: none, more than one, or an empty `--find` / `--find-key`, exits `1` before the VM Service call. How a selector matches is in [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter).
 
@@ -53,7 +57,7 @@ Give exactly one of `--ref`, `--find` and `--find-key`: none, more than one, or 
 | Exit code | Meaning |
 |:-----------|:---------|
 | `0` | Field filled. Emits `Filled <ref>` (default) or the full JSON envelope when `--includeSnapshot` or `--json` is set. |
-| `1` | No target, more than one, or no `--text` (CLI-side guard fires before the VM Service call); OR, in the one-line mode, `effect.verified` came back `false`. |
+| `1` | No target, more than one, or no `--text` (CLI-side guard fires before the VM Service call); OR, in the one-line mode or with `--until`, `effect.verified` came back `false`; OR the `--until` text did not appear. |
 | non-zero | VM Service handler returned an error: ref not found, actionability gate failure, no editable under the ref, or a stale handle that did not recover on retry. |
 
 **A fill that did not stick.** The response carries `effect.verified`, read back from the live controller after the two-frame settle, so a formatter or echo that reverts the write a frame later reports `verified: false` too. A green tick only means the text was dispatched: an input formatter that trimmed or rejected it leaves the field holding something else. In the one-line mode that case prints an error naming what the field holds and exits `1`:
@@ -62,7 +66,7 @@ Give exactly one of `--ref`, `--find` and `--find-key`: none, more than one, or 
 Fill not verified: e7 holds "12", not the text that was typed ("12abc")
 ```
 
-With `--includeSnapshot` or `--json` the JSON envelope is printed and the exit code stays `0`; read `effect.verified` and `effect.value` yourself.
+With `--includeSnapshot` or `--json` the JSON envelope is printed and the exit code stays `0`; read `effect.verified` and `effect.value` yourself. With `--until` the exit code is `1` in every output mode. A fill that did not stick does not wait for the `--until` text: this error is the only one, and the response carries neither `untilMatched` nor `alreadyPresent`.
 
 **A gate that could not confirm.** The gate runs in the type step, and the response carries that step's `checks` block whenever the receives-events check was `indeterminate` or `skipped` (see [Actionability gate](../reference/actionability-gate.md#what-the-gate-could-not-prove)). A clean response has no `checks` key, so its presence is the signal; read it together with `effect`. The default CLI summary omits `checks`: pass `--json` to print the full response, or `--includeSnapshot` (without `--snapshot`, which disables that flag) to print the envelope.
 

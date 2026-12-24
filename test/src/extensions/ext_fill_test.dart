@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -517,6 +518,84 @@ void main() {
         semantics.dispose();
       },
     );
+  });
+
+  group('tapirFillHandler until', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    /// Fills a field whose form shows `Looks good` once it changes, and
+    /// answers the payload and the time the call took on the fake clock.
+    Future<(Map<String, dynamic>, int)> fill(
+      WidgetTester tester, {
+      List<TextInputFormatter> formatters = const <TextInputFormatter>[],
+    }) async {
+      String value = '';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) => Column(
+                children: <Widget>[
+                  TextField(
+                    key: const ValueKey<String>('field'),
+                    inputFormatters: formatters,
+                    onChanged: (String text) => setState(() => value = text),
+                  ),
+                  if (value.isNotEmpty) const Text('Looks good'),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      bool done = false;
+      final Future<developer.ServiceExtensionResponse> future =
+          tapirFillHandler('ext.tapir.fill', const <String, String>{
+            'ref': 'key=field',
+            'text': 'abc',
+            'includeSnapshot': 'false',
+            'until': 'Looks good',
+            'untilTimeoutMs': '2000',
+          });
+      unawaited(future.whenComplete(() => done = true));
+      int elapsedMs = 0;
+      while (!done && elapsedMs < 6000) {
+        await tester.pump(const Duration(milliseconds: 50));
+        elapsedMs += 50;
+      }
+
+      return (
+        jsonDecode((await future).result!) as Map<String, dynamic>,
+        elapsedMs,
+      );
+    }
+
+    testWidgets('reports the text the write brought up', (
+      WidgetTester tester,
+    ) async {
+      final (Map<String, dynamic> json, _) = await fill(tester);
+
+      expect((json['effect'] as Map<String, dynamic>)['verified'], isTrue);
+      expect(json['alreadyPresent'], isFalse);
+      expect(json['untilMatched'], isTrue);
+    });
+
+    testWidgets('does not wait after a write that did not stick', (
+      WidgetTester tester,
+    ) async {
+      final (Map<String, dynamic> json, int elapsedMs) = await fill(
+        tester,
+        formatters: <TextInputFormatter>[
+          FilteringTextInputFormatter.digitsOnly,
+        ],
+      );
+
+      expect((json['effect'] as Map<String, dynamic>)['verified'], isFalse);
+      expect(json, isNot(contains('untilMatched')));
+      expect(elapsedMs, lessThan(2000));
+    });
   });
 
   group('registerFillExtension', () {

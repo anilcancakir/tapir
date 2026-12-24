@@ -7,6 +7,7 @@ import '../ref_registry.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
+import '../utils/until.dart';
 
 import 'package:dowel/dowel.dart';
 
@@ -218,96 +219,31 @@ const int _kDefaultTimeoutMs = 5000;
 /// Poll interval in milliseconds. Minimum 100ms per plan constraint (CPU).
 const int _kPollIntervalMs = 200;
 
-/// Polls the element tree for a [Text] widget with [text] as its data until
-/// found or until [timeoutMs] elapses.
-///
-/// [binding] is injectable for testability (tests supply [WidgetTester.binding]
-/// so [pump] calls drive the fake clock; production code passes
-/// [WidgetsBinding.instance]).
-///
-/// Poll interval is [pollIntervalMs] milliseconds (must be >= 100ms per plan).
-/// Returns `{matched: true, elapsedMs: N}` or `{matched: false, reason: 'timeout'}`.
-///
-/// `elapsedMs` is computed as `pollCount * pollIntervalMs` rather than
-/// wall-clock time. This is compatible with flutter_test's [tester.runAsync]
-/// environment (real timers run; [Stopwatch] would work too, but counter
-/// arithmetic avoids clock-skew drift and is deterministic in tests).
-///
-/// The loop does NOT await [WidgetsBinding.endOfFrame] between polls: the
-/// element tree is readable at any point and the walk is synchronous. An
-/// [endOfFrame] await before the find_by_* one-shot handlers (which mutate
-/// refs) is the right gate; the wait loop is read-only so it just needs the
-/// [Future.delayed] to yield to the event loop each cycle.
-///
-/// Also a production helper for `ext.tapir.tap --until` (D7): after a tap the
-/// pointer handler polls this loop to confirm the expected text appeared.
+/// Polls the whole element tree, covered routes included, for a [Text] widget
+/// with [text] as its data; the answer is [pollCondition]'s.
+@visibleForTesting
 Future<Map<String, dynamic>> findByTextWaitLoop({
   required String text,
   required int timeoutMs,
   required int pollIntervalMs,
-}) async {
-  assert(
-    pollIntervalMs >= 100,
-    'poll interval must be >= 100ms (CPU constraint)',
-  );
+}) => pollCondition(
+  () => _elementTreeContainsText(text),
+  timeoutMs: timeoutMs,
+  pollIntervalMs: pollIntervalMs,
+);
 
-  int elapsedMs = 0;
-
-  while (elapsedMs < timeoutMs) {
-    // 1. Walk the element tree synchronously — the tree is readable between
-    //    frames. No endOfFrame await needed: we are reading, not writing.
-    final bool found = _elementTreeContainsText(text, exact: true);
-    if (found) {
-      return <String, dynamic>{'matched': true, 'elapsedMs': elapsedMs};
-    }
-
-    // 2. Yield to the event loop for one poll interval. Real timers advance
-    //    normally (production and tester.runAsync). The delayed Future also
-    //    allows ValueNotifier listeners (setState) triggered externally to
-    //    run their rebuilds in the microtask queue before the next check.
-    await Future<void>.delayed(Duration(milliseconds: pollIntervalMs));
-    elapsedMs += pollIntervalMs;
-  }
-
-  return <String, dynamic>{'matched': false, 'reason': 'timeout'};
-}
-
-/// Polls the element tree until a [Text] widget with [text] as its data is
-/// absent or until [timeoutMs] elapses.
-///
-/// Mirrors [findByTextWaitLoop] but inverts the predicate: returns
-/// `{matched: true}` when the widget is gone (useful for "loading spinner
-/// disappeared" style assertions).
-///
-/// `elapsedMs` is computed as `pollCount * pollIntervalMs` for fake-async
-/// compatibility (same rationale as [findByTextWaitLoop]).
+/// Polls until no [Text] widget in the whole element tree has [text] as its
+/// data; the answer is [pollCondition]'s.
 @visibleForTesting
 Future<Map<String, dynamic>> findByTextGoneWaitLoop({
   required String text,
   required int timeoutMs,
   required int pollIntervalMs,
-}) async {
-  assert(
-    pollIntervalMs >= 100,
-    'poll interval must be >= 100ms (CPU constraint)',
-  );
-
-  int elapsedMs = 0;
-
-  while (elapsedMs < timeoutMs) {
-    // 1. Walk the element tree synchronously — read-only, no endOfFrame needed.
-    final bool stillPresent = _elementTreeContainsText(text, exact: true);
-    if (!stillPresent) {
-      return <String, dynamic>{'matched': true, 'elapsedMs': elapsedMs};
-    }
-
-    // 2. Yield for one poll interval so external state changes can propagate.
-    await Future<void>.delayed(Duration(milliseconds: pollIntervalMs));
-    elapsedMs += pollIntervalMs;
-  }
-
-  return <String, dynamic>{'matched': false, 'reason': 'timeout'};
-}
+}) => pollCondition(
+  () => !_elementTreeContainsText(text),
+  timeoutMs: timeoutMs,
+  pollIntervalMs: pollIntervalMs,
+);
 
 /// Walks the live element tree and registers a fresh [RefRegistry] entry for
 /// every [Text] widget whose [Text.data] matches [text].
@@ -368,17 +304,12 @@ int? _parseInt(String? raw) {
 
 /// Returns true when the live element tree contains at least one [Text] widget
 /// with [text] as its data.
-bool _elementTreeContainsText(String text, {required bool exact}) {
+bool _elementTreeContainsText(String text) {
   bool found = false;
 
   void visit(Element element) {
     if (found) return;
-    if (element.widget is Text) {
-      final String? data = (element.widget as Text).data;
-      if (data != null) {
-        found = exact ? data == text : data.contains(text);
-      }
-    }
+    found = isTextWidget(element, text);
     if (!found) {
       element.visitChildElements(visit);
     }
@@ -492,7 +423,7 @@ Future<developer.ServiceExtensionResponse> tapirWaitForNetworkIdleHandler(
 /// continuous-zero window of [idleMs] has been observed, or the cumulative
 /// elapsed time reaches [timeoutMs].
 ///
-/// Mirrors [findByTextWaitLoop]'s `pollCount * pollIntervalMs` elapsed
+/// Mirrors [pollCondition]'s `pollCount * pollIntervalMs` elapsed
 /// arithmetic so the loop is deterministic under `tester.runAsync` + fake
 /// async harnesses.
 ///
@@ -552,7 +483,7 @@ Future<Map<String, dynamic>> networkIdleWaitLoop({
     }
 
     // 4. Yield one poll interval and advance the deterministic elapsed
-    //    counter (real clock + counter arithmetic mirror findByTextWaitLoop).
+    //    counter (real clock + counter arithmetic mirror pollCondition).
     await Future<void>.delayed(Duration(milliseconds: pollIntervalMs));
     elapsedMs += pollIntervalMs;
   }

@@ -6,8 +6,11 @@ import 'package:tapir/src/commands/tapir_resize_viewport_command.dart';
 import 'package:tapir/src/commands/tapir_run_command.dart';
 import 'package:tapir/src/commands/tapir_tap_command.dart';
 
-/// Records the params of every extension call and answers an empty payload.
+/// Records the params of every extension call and answers [response].
 final class _FakeVmClient implements VmServiceClient {
+  _FakeVmClient([this.response = const <String, dynamic>{}]);
+
+  final Map<String, dynamic> response;
   final List<Map<String, dynamic>> params = <Map<String, dynamic>>[];
 
   @override
@@ -20,7 +23,7 @@ final class _FakeVmClient implements VmServiceClient {
     Map<String, dynamic>? params,
   }) async {
     this.params.add(params!);
-    return <String, dynamic>{} as T;
+    return response as T;
   }
 
   @override
@@ -386,6 +389,24 @@ void main() {
         'key=save-button',
       ]);
       expect(client.params[1]['text'], 'a b');
+    });
+
+    test('stops at a step whose --until text did not appear', () async {
+      final _FakeVmClient client = _FakeVmClient(<String, dynamic>{
+        'untilMatched': false,
+      });
+      final BufferedOutput output = BufferedOutput();
+
+      final int exit = await run(
+        <String>['tap --find=Save --until=Saved', 'fill --find=Name --text=x'],
+        client,
+        output,
+      );
+
+      expect(exit, 1);
+      expect(client.params, hasLength(1));
+      expect(output.content, contains('did not appear'));
+      expect(output.content, contains('step 1 failed (exit 1)'));
     });
 
     test('refuses a step without a target and names all three', () async {

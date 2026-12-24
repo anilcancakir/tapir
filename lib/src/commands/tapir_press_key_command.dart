@@ -4,6 +4,7 @@ import 'package:dowel/dowel.dart';
 
 import 'frame_warning_output.dart';
 import 'json_output.dart';
+import 'until_option.dart';
 import 'web_visibility.dart';
 
 /// `dowel tapir:press_key --key=<name|letter|digit> [--modifiers=<csv>]`:
@@ -41,6 +42,7 @@ class TapirPressKeyCommand extends DowelCommand {
       help: 'Embed the post-press snapshot in the response.',
       defaultsTo: false,
     );
+    addUntilOptions(parser);
   }
 
   @override
@@ -60,6 +62,7 @@ class TapirPressKeyCommand extends DowelCommand {
     final includeSnapshot =
         (ctx.input.option('includeSnapshot') as bool?) ?? false;
     params['includeSnapshot'] = includeSnapshot.toString();
+    params.addAll(untilParams(ctx));
 
     final response = await callExtensionVisible(
       ctx,
@@ -67,16 +70,20 @@ class TapirPressKeyCommand extends DowelCommand {
       params,
     );
     reportFrameWarning(ctx, response);
-    if (includeSnapshot) {
-      ctx.output.writeln(jsonEncode(response));
-    } else {
-      emitEnvelope(
-        ctx,
-        response,
-        () => ctx.output.success('Pressed $key${_note(response)}'),
-      );
-    }
-    return 0;
+    return finishWithUntil(
+      ctx,
+      response,
+      verb: 'press_key',
+      printResult: () {
+        if (printsEnvelope(ctx, includeSnapshot: includeSnapshot)) {
+          ctx.output.writeln(jsonEncode(response));
+          return;
+        }
+        ctx.output.success('Pressed $key${_note(response)}');
+        final snapshot = response['snapshot'] as String?;
+        if (snapshot != null) ctx.output.writeln(snapshot);
+      },
+    );
   }
 
   /// What the summary adds when the press met something other than a focused

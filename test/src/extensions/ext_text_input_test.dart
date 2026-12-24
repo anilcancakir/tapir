@@ -1847,6 +1847,57 @@ void main() {
     });
   });
 
+  group('tapirPressKeyHandler until', () {
+    testWidgets('reports a text the key brought up, then one that was there', (
+      WidgetTester tester,
+    ) async {
+      bool open = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) => Focus(
+              autofocus: true,
+              onKeyEvent: (FocusNode _, KeyEvent event) {
+                setState(() => open = true);
+
+                return KeyEventResult.handled;
+              },
+              child: Text(open ? 'Search open' : 'Press a key'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Future<Map<String, dynamic>> press(String until) async {
+        final future = tapirPressKeyHandler(
+          'ext.tapir.press_key',
+          <String, String>{
+            'key': 'F5',
+            'includeSnapshot': 'false',
+            'until': until,
+            'untilTimeoutMs': '300',
+          },
+        );
+        for (int i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+
+        return jsonDecode((await future).result!) as Map<String, dynamic>;
+      }
+
+      final Map<String, dynamic> first = await press('Search open');
+      final Map<String, dynamic> second = await press('Search open');
+      final Map<String, dynamic> miss = await press('Press a key');
+
+      expect(first['untilMatched'], isTrue);
+      expect(first['alreadyPresent'], isFalse);
+      expect(first['consumed'], isTrue);
+      expect(second['alreadyPresent'], isTrue);
+      expect(miss['untilMatched'], isFalse);
+    });
+  });
+
   group('tapirPressKeyHandler snapshot-in-response', () {
     testWidgets('embeds snapshot field in success response by default', (
       WidgetTester tester,

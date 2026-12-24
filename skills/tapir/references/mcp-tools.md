@@ -105,20 +105,22 @@ All run the actionability gate and accept `snapshot`, `includeSnapshot` (default
 
 | Tool | Params | Returns | Gesture |
 |:---|:---|:---|:---|
-| `tapir_tap` | `ref`, `retarget` (default true), `until`, `untilTimeoutMs` (default 3000) | `{ ref, effect: {kind: "treeChanged", changed, routeChanged?}, untilMatched?, retargeted?, tapPointOutsideOwner? }` | Down, 50ms, Up at the live centre, re-read after the gate |
+| `tapir_tap` | `ref`, `retarget` (default true), `until`, `untilTimeoutMs` (default 3000) | `{ ref, effect: {kind: "treeChanged", changed, routeChanged?}, untilMatched?, alreadyPresent?, retargeted?, tapPointOutsideOwner? }` | Down, 50ms, Up at the live centre, re-read after the gate |
 | `tapir_double_click` | `ref` | `{ ref }` | Two taps about 100ms apart, one gate |
 | `tapir_right_click` | `ref` | `{ ref, button: "right" }` | Secondary mouse button |
 | `tapir_triple_click` | `ref` | `{ ref, clickCount: 3 }` | Three taps about 100ms apart |
 | `tapir_hover` | `ref` | `{ ref }` | Mouse hover at the centre; does nothing on a touch-only target |
 | `tapir_drag` | `startRef`, `endRef` | `{ startRef, endRef }` | Down, five moves 16ms apart, Up; both ends gated |
 
-`tapir_tap` on a merged boundary goes to its one labelled control and adds `retargeted: {from, to, ownerRect, centreHandled?}`; `centreHandled: true` means the centre has its own handler, and `retarget: false` taps the centre. When retargeting is unsafe (several candidates, the control covered or off screen) the tap stays at the centre and adds `tapPointOutsideOwner: {ownerRect, point}`. Only `tapir_tap` retargets. `until` polls the live tree for a `Text` equal to the value after the tap.
+`tapir_tap` on a merged boundary goes to its one labelled control and adds `retargeted: {from, to, ownerRect, centreHandled?}`; `centreHandled: true` means the centre has its own handler, and `retarget: false` taps the centre. When retargeting is unsafe (several candidates, the control covered or off screen) the tap stays at the centre and adds `tapPointOutsideOwner: {ownerRect, point}`. Only `tapir_tap` retargets.
+
+`until` and `untilTimeoutMs` (default 3000) work the same on `tapir_tap`, `tapir_fill`, `tapir_press_key` and `tapir_navigate`: after the action the call waits for a `Text` with exactly that data on the active route (covered routes and `Offstage` subtrees do not count, unlike `tapir_wait_for`), then takes the snapshot. The response adds `untilMatched` and `alreadyPresent`. `untilMatched: false` is not an error result: the action ran and the text did not come, so snapshot, do not repeat it. `alreadyPresent: true` means the text was there before the action, so a match proves nothing.
 
 ## Text and keys: fill, type, clear, press_key, focus, blur
 
 ### tapir_fill
 
-`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`. Focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate of its type step could not confirm the target.
+`ref`, `text` (required; `""` clears), `includeSnapshot` (default true), `snapshot`, `checkStable`, `checkReceivesEvents`, `until`, `untilTimeoutMs` (a write with `verified: false` does not wait and adds neither key). Focus, clear, type and a two-frame settle in one call, retried once when the ref goes stale mid-fill; prefer a `q<N>` so that retry can re-resolve. Returns `{ ref, text, filled: true, effect }`, plus `checks` when the gate of its type step could not confirm the target.
 
 `effect` is `{kind: "text", verified, value, target: {matchKind, label, rect}}`. `value` is read after the settle, so a formatter or echo that reverts the write gives `verified: false`. `matchKind` is `overlap`, `nearest` or `element`; on `nearest` the ref overlapped no field and the nearest one was written. A ref that is a button, checkbox, radio, switch, slider or link is refused with `ref eN is a <role>, not a text field`.
 
@@ -132,7 +134,7 @@ All run the actionability gate and accept `snapshot`, `includeSnapshot` (default
 
 ### tapir_press_key
 
-`key` (required), `modifiers`, `snapshot`, `includeSnapshot`. Not gated and not aimed at a ref: the key goes to the focused widget through the binding's key data path, so `Focus.onKeyEvent`, `Shortcuts` and `CallbackShortcuts` hear it. Keys: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`, or one letter or digit. `modifiers` is a list of `control` (or `ctrl`), `shift`, `alt`, `meta`, held before the key and released after it even when delivery throws; an unknown name fails before anything is pressed. Text goes through `tapir_type`, not key presses. The window need not be in front: focus parked by an inactive app is given back first, so never raise the window for a key. Returns `{ ok: true, key, focus: {node, restored}, consumed }`. `focus.node` is where the key went; a scope name or null there means no widget had focus, so focus one with `tapir_focus` and press again. `consumed: false` means no widget consumed the key, not that nothing happened (a shortcut can act without consuming it): read the snapshot. `consumed: null` means the key has not reached the focus tree yet.
+`key` (required), `modifiers`, `snapshot`, `includeSnapshot`, `until`, `untilTimeoutMs`. Not gated and not aimed at a ref: the key goes to the focused widget through the binding's key data path, so `Focus.onKeyEvent`, `Shortcuts` and `CallbackShortcuts` hear it. Keys: `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`, or one letter or digit. `modifiers` is a list of `control` (or `ctrl`), `shift`, `alt`, `meta`, held before the key and released after it even when delivery throws; an unknown name fails before anything is pressed. Text goes through `tapir_type`, not key presses. The window need not be in front: focus parked by an inactive app is given back first, so never raise the window for a key. Returns `{ ok: true, key, focus: {node, restored}, consumed }`. `focus.node` is where the key went; a scope name or null there means no widget had focus, so focus one with `tapir_focus` and press again. `consumed: false` means no widget consumed the key, not that nothing happened (a shortcut can act without consuming it): read the snapshot. `consumed: null` means the key has not reached the focus tree yet.
 
 ### tapir_focus, tapir_blur
 
@@ -177,7 +179,7 @@ Not gated; a delta is a `jumpTo` clamped to the extents. Returns `{ scrolled, fi
 
 ### tapir_navigate
 
-`route` (required, starts with `/`), `snapshot`, `includeSnapshot` (default true). Dismisses open modals, then pushes through the registered `TapirNavigateAdapter` (on a Magic app, typically `MagicRoute.to`), else `Navigator.pushNamed`, else a route-information update every `Router` hears. Two frames later it reads the mounted Router: `{ navigated, route, exactPath, reason? }`. `navigated: true` covers a page under the route (`/monitors/7` for `/monitors`); `exactPath: true` only for the route itself; `navigated: false` carries `reason` (dropped or redirected). A Navigator 1.0 app has no Router to read, so a push that landed there also reports `navigated: false`: check with a snapshot. Refs from before the navigation are gone; re-snap.
+`route` (required, starts with `/`), `snapshot`, `includeSnapshot` (default true), `until`, `untilTimeoutMs`. Dismisses open modals, then pushes through the registered `TapirNavigateAdapter` (on a Magic app, typically `MagicRoute.to`), else `Navigator.pushNamed`, else a route-information update every `Router` hears. Two frames later it reads the mounted Router: `{ navigated, route, exactPath, reason? }`. `navigated: true` covers a page under the route (`/monitors/7` for `/monitors`); `exactPath: true` only for the route itself; `navigated: false` carries `reason` (dropped or redirected). A Navigator 1.0 app has no Router to read, so a push that landed there also reports `navigated: false`: name a text of the page in `until`, or check with a snapshot. Refs from before the navigation are gone; re-snap.
 
 ### tapir_navigate_back
 
@@ -241,7 +243,7 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 ### tapir_run
 
-`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`); one that ends the app (`close_app`, `perf_run`) goes last.
+`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step whose `--until` text does not appear fails. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`); one that ends the app (`close_app`, `perf_run`) goes last.
 
 ### tapir_hot_reload_and_snap
 

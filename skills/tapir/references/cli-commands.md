@@ -38,6 +38,7 @@ Exit `0` is success and `1` is failure, including the verdicts a summary would h
 |:---|:---|
 | `tapir:wait_for`, `tapir:wait_for_network_idle` | The condition never resolved |
 | `tapir:fill`, `tapir:type` | `effect.verified` is false (the summary names what the field holds); `--json` and `--includeSnapshot` print the response and exit 0 |
+| `tapir:tap`, `tapir:fill`, `tapir:press_key`, `tapir:navigate` with `--until` | The text did not appear, or the response has no `untilMatched` (the app runs an older tapir); with `--json` too. The action was sent: take a snapshot, do not repeat it. An unverified `fill` reports that instead, and then exits 1 in every output mode |
 | `tapir:set_checkbox` | `effect.verified` is false (the summary names the value read back); `--json` and `--includeSnapshot` print the response and exit 0 |
 | `tapir:hot_reload_and_snap` | `reloaded` is false (the JSON is still printed): a compile error, or no reload line in the `flutter run` log within 10 seconds |
 | `tapir:perf_end` | The report is `refused` (the engine drew nothing; no metrics) |
@@ -45,7 +46,7 @@ Exit `0` is success and `1` is failure, including the verdicts a summary would h
 | `tapir:perf_campaign` | Any scenario failed |
 | `tapir:doctor` | The semantics row failed: the running app answered that its tree is off, or that it registers no `ext.tapir.*` at all (the other rows only warn or skip) |
 
-stderr carries errors, including the gate's reason substring, the frame-production banner when tapir could not force frames, a warning when `fill` or `type` wrote the `nearest` field, and a warning on `tapPointOutsideOwner`.
+stderr carries errors, including the gate's reason substring, the `--until` verdict (and a warning when the text was there before the action), the frame-production banner when tapir could not force frames, a warning when `fill` or `type` wrote the `nearest` field, and a warning on `tapPointOutsideOwner`.
 
 On web with a `cdpPort` in the session, `snap`, `observe`, `tap`, `fill`, `type`, `navigate`, `scroll` and `press_key` bring a hidden tab to front over CDP once. `snap` and `observe` are then called again; an acting verb is not repeated, since its gesture may already have run, and a stderr notice asks for a `tapir:snap`.
 
@@ -55,7 +56,8 @@ On web with a `cdpPort` in the session, `snap`, `observe`, `tap`, `fill`, `type`
 |:---|:---|:---|
 | `--ref=<eN or qN>`, `--find=<label>`, `--find-key=<key>` | exactly one | The ref-taking verbs; `screenshot` takes at most one. `--find` and `--find-key` reach the app as `ref=text=<label>` and `ref=key=<value>`; `drag` takes a selector string in `--fromRef` / `--toRef` instead |
 | `--[no-]checkStable`, `--[no-]checkReceivesEvents` | on | `tap`, `double_click`, `right_click`, `triple_click`, `hover`, `drag`, `type`, `fill`, `set_checkbox` |
-| `--includeSnapshot` | off (the MCP tools default it on) | The action verbs; prints the envelope with the post-action snapshot |
+| `--includeSnapshot` | off (the MCP tools default it on) | The action verbs; prints the envelope with the post-action snapshot, or with `--until` the summary and then the tree |
+| `--until=<text>`, `--untilTimeoutMs=<n>` | none, 3000 | `tap`, `fill`, `press_key`, `navigate`; waits for a `Text` with exactly that data on the active route, then takes the snapshot |
 | `--snapshot=full\|diff\|none` | none | `tap`, `fill`, `type`, `navigate`, `scroll`; prints the snapshot after the summary and overrides `--includeSnapshot` |
 
 Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), except `--find` and `--find-key` (the `ref` parameter over MCP) and `tapir:drag`, which takes `--fromRef` and `--toRef` (`--startRef` and `--endRef` also work).
@@ -106,6 +108,7 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:clear --ref=e4
 ./bin/dowel tapir:press_key --key=Enter
 ./bin/dowel tapir:press_key --key=S --modifiers=control,shift
+./bin/dowel tapir:press_key --key=Enter --until="Results"
 ./bin/dowel tapir:focus --ref=e4
 ./bin/dowel tapir:blur
 ```
@@ -139,7 +142,7 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ### Navigation and overlays
 
 ```bash
-./bin/dowel tapir:navigate --route=/login
+./bin/dowel tapir:navigate --route=/login --until="Sign in"
 ./bin/dowel tapir:navigate_back
 ./bin/dowel tapir:get_routes
 ./bin/dowel tapir:dismiss_modals                            # pop every PopupRoute
@@ -166,7 +169,7 @@ Flag names match the MCP parameter names (`--timeoutMs`, not `--timeout`), excep
 ./bin/dowel tapir:hot_reload_and_snap --no-screenshot
 ```
 
-`tapir:run` runs the steps in one process and one VM connection, prints one `[i/n] <step> ok: <first line>` per step and then the last step's output, and stops at the first failure with `step N failed (exit C): <step>` and that exit code; `--continue` runs every step and exits with the first non-zero code.
+`tapir:run` runs the steps in one process and one VM connection, prints one `[i/n] <step> ok: <first line>` per step and then the last step's output, and stops at the first failure with `step N failed (exit C): <step>` and that exit code; `--continue` runs every step and exits with the first non-zero code. A step whose `--until` text did not appear is a failed step.
 
 ### Viewport and devices (web, needs `--cdp-port`)
 
@@ -214,8 +217,7 @@ dart run tapir tapir:install
 ```bash
 set -e
 ./bin/dowel tapir:snap > /dev/null                         # baseline for the diff
-./bin/dowel tapir:tap --find=Save --snapshot=diff
-./bin/dowel tapir:wait_for --text="Saved" --timeoutMs=8000
+./bin/dowel tapir:tap --find=Save --until="Saved" --untilTimeoutMs=8000 --snapshot=diff
 ./bin/dowel tapir:observe --roles=button | jq -r '.candidates[].label'
 ./bin/dowel tapir:tap --ref=e7 --json | jq '.effect.changed'
 ```

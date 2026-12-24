@@ -7,6 +7,7 @@ Synthesise a tap at the widget named by a label, a key or a ref token.
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)
 - [Returns](#returns)
+- [Waiting for the result](#waiting-for-the-result)
 - [Actionability gate](#actionability-gate)
 - [Examples](#examples)
 - [Related Documentation](#related-documentation)
@@ -25,7 +26,7 @@ dart run tapir tapir:tap (--find=<label> | --find-key=<key> | --ref=<eN|qN>)
                                    [--untilTimeoutMs=<n>]
 ```
 
-`tapir:tap` requires a running Flutter session (`CommandBoot.connected`). It dials the VM Service URI, calls `ext.tapir.tap`, and prints either a one-line success or the post-tap JSON depending on `--includeSnapshot` / `--until`.
+`tapir:tap` requires a running Flutter session (`CommandBoot.connected`). It dials the VM Service URI, calls `ext.tapir.tap`, and prints a one-line summary, or the JSON response with `--json` or `--includeSnapshot` (with `--until`, `--includeSnapshot` prints the summary and then the tree).
 
 The pointer is dispatched at the target's LIVE centre: the handler re-resolves the element's current bounding rect immediately after the actionability gate passes (falling back to the cached snapshot rect only for slivers / detached render objects), so a tap still lands on a button whose host rebuilt it into a shifted slot between `tapir:snap` and `tapir:tap`.
 
@@ -44,8 +45,8 @@ The pointer is dispatched at the target's LIVE centre: the handler re-resolves t
 | `--checkStable` | flag | `true` | no | Run the Stable (2-frame rect-unchanged) actionability gate. Disable when targeting an animating widget that intentionally rebuilds across frames. |
 | `--checkReceivesEvents` | flag | `true` | no | Run the Receives-Events (front-most hit-test) actionability gate. Disable when targeting a widget that is intentionally occluded by an overlay you also want to interact with. |
 | `--retarget` | flag | `true` | no | Send a tap on a merged boundary to its one labelled control. `--no-retarget` taps the boundary centre (see below). |
-| `--until` | string | (none) | no | After the tap settles, poll the live element tree (same loop as `tapir:wait_for`) for a `Text` whose data equals this value, up to the `--untilTimeoutMs` timeout (default 3000ms), and add an `untilMatched` boolean to the response reporting whether it appeared. Use to confirm a navigation / state change in one call instead of a separate `tapir:wait_for`. Off by default, which keeps the response shape unchanged. Setting `--until` always prints the JSON envelope (so `untilMatched` is visible) regardless of `--includeSnapshot`. |
-| `--untilTimeoutMs` | int | `3000` | no | Timeout in milliseconds for the `--until` poll. Ignored when `--until` is not set. |
+| `--until` | string | (none) | no | After the tap, wait for a `Text` whose data equals this value on the active route, and exit `1` when it does not appear (see [Waiting for the result](#waiting-for-the-result)). An empty value counts as not given. |
+| `--untilTimeoutMs` | int | `3000` | no | Timeout in milliseconds for `--until`. Ignored when `--until` is not set. |
 
 Give exactly one of `--ref`, `--find` and `--find-key`: none, or more than one, exits `1` before the VM Service call. How a selector matches is in [The `ref` parameter](../mcp/tool-reference.md#the-ref-parameter).
 
@@ -61,7 +62,7 @@ The two `check*` flags default to `true`. Disable them with the inverted form (`
 | Exit code | Meaning |
 |:-----------|:---------|
 | `0` | Tap synthesised. The handler emits either `Tapped <ref>` (default) or the full JSON envelope when `--includeSnapshot` is set. |
-| `1` | No target, more than one, or an empty `--find` / `--find-key` (CLI-side guard fires before the VM Service call). |
+| `1` | No target, more than one, or an empty `--find` / `--find-key` (CLI-side guard fires before the VM Service call); or the tap was sent and the `--until` text did not appear. |
 | non-zero | VM Service handler returned `ServiceExtensionResponse.error`. Common causes: ref not found in the registry, actionability gate failure, no running app at the recorded URI. |
 
 **Success envelope (default, `--includeSnapshot` off):**
@@ -105,6 +106,27 @@ A dialog, bottom sheet, menu or pushed page is a new route over the target, so o
 ```
 
 `changed: false` without `routeChanged` means no measured change: none of the fields above moved, and neither did the top routes of the root navigator and of the one holding the target. It is not proof that the handler did not fire: a route pushed on a different nested navigator, a handler that updates state elsewhere on the screen, one that changes an unmeasured semantics property, or one that has no semantic effect also reads that way. Check the intended result with `tapir:snap` or `tapir:get_routes` before retrying, because a tap is not safe to repeat blindly.
+
+<a name="waiting-for-the-result"></a>
+### Waiting for the result
+
+`--until=<text>` reads whether the text is on screen before the tap, taps, then polls for it. The search covers the active route(s) only: a route covered by another one and an `Offstage` subtree do not count, whereas `tapir:wait_for` searches the whole tree. The snapshot, when asked for, is taken after the wait. `tapir:fill`, `tapir:press_key` and `tapir:navigate` take the same two options. The response adds two keys, only when `until` was given:
+
+| Key | Meaning |
+|:-----|:---------|
+| `untilMatched` | `true` when the text was found in time. |
+| `alreadyPresent` | `true` when the text was on screen before the action, so a match proves nothing. |
+
+| Outcome | Exit | stderr |
+|:---------|:------|:--------|
+| Found | `0` | nothing |
+| Found, but it was there before | `0` | a warning that the match proves nothing |
+| Not found in time | `1` | `tap done, but "Saved" did not appear; do not repeat the action, take a snapshot` |
+| No `untilMatched` in the response | `1` | the same line, and one saying that the app runs an older tapir |
+
+`--json` prints the response on stdout and keeps the exit code and the stderr line. A miss is a verdict, not a failed tap: the tap was sent, so sending it again can act twice.
+
+### Other outcomes
 
 **Stale `eN` refs.** When the widget behind an `eN` ref was rebuilt since the snapshot, the tap relocates it by the label and index the snapshot bound to the ref, provided the live tree has the same number of nodes with that label. The response then lists the ref: `"reresolved": ["e2"]`. With a different count the ref fails as `defunct (element no longer mounted)` and the agent re-snaps. The bound query has no role, so a node of another role with the same label in the same position could be matched.
 
@@ -205,11 +227,15 @@ dart run tapir tapir:tap --ref=e2 --until="Welcome back"
 
 Expected output (illustrative):
 
-```json
-{"ref":"e2","untilMatched":true}
+```
+✓ Tapped e2 (route changed; run tapir:snap to see it)
 ```
 
-After the tap, the handler polls the element tree for a `Text("Welcome back")` up to 3000ms. `untilMatched:false` means the text never appeared within the window (the tap did not produce the expected navigation / state change). This folds a `tapir:wait_for --text=...` into the tap call so the agent confirms the outcome in one round trip.
+Exit `0` means a `Text("Welcome back")` was found on the active route within 3000 ms. When it never shows, the summary is followed by the error and the exit code is `1`:
+
+```
+tap done, but "Welcome back" did not appear; do not repeat the action, take a snapshot
+```
 
 ---
 

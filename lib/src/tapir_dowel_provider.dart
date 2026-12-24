@@ -87,6 +87,23 @@ const Map<String, dynamic> _kCheckReceivesEventsProperty = <String, dynamic>{
   'description': 'Run the Receives-Events actionability gate (default true).',
 };
 
+/// `until`: the text a verb that acts waits for afterwards.
+const Map<String, dynamic> _kUntilProperty = <String, dynamic>{
+  'type': 'string',
+  'description':
+      'After the action, wait for a Text with exactly this data on the active '
+      'route. Read `untilMatched`: false means it did not appear in time and '
+      'the action already ran, so take a snapshot instead of repeating it (a '
+      'miss is not an error). `alreadyPresent` true means the text was there '
+      'before the action, so a match proves nothing.',
+};
+
+/// `untilTimeoutMs`: how long `until` waits.
+const Map<String, dynamic> _kUntilTimeoutMsProperty = <String, dynamic>{
+  'type': 'integer',
+  'description': 'Timeout in milliseconds for `until` (default 3000).',
+};
+
 /// Contributes tapir:* commands and MCP tool descriptors to the dowel
 /// dispatcher.
 ///
@@ -347,20 +364,8 @@ class TapirDowelProvider extends DowelServiceProvider {
                 'to its one labelled control. Pass false to tap the '
                 "boundary's centre instead.",
           },
-          'until': <String, dynamic>{
-            'type': 'string',
-            'description':
-                'After the tap settles, poll the live element '
-                'tree for a Text whose data equals this value and add an '
-                '`untilMatched` boolean to the response. Omit to keep the '
-                'response shape unchanged.',
-          },
-          'untilTimeoutMs': <String, dynamic>{
-            'type': 'integer',
-            'description':
-                'Timeout in milliseconds for the `until` poll '
-                '(default 3000). Ignored when `until` is omitted.',
-          },
+          'until': _kUntilProperty,
+          'untilTimeoutMs': _kUntilTimeoutMsProperty,
           'includeSnapshot': _kIncludeSnapshotProperty,
           'checkStable': _kCheckStableProperty,
           'checkReceivesEvents': _kCheckReceivesEventsProperty,
@@ -804,6 +809,8 @@ class TapirDowelProvider extends DowelServiceProvider {
                 'or none.',
           },
           'includeSnapshot': _kIncludeSnapshotProperty,
+          'until': _kUntilProperty,
+          'untilTimeoutMs': _kUntilTimeoutMsProperty,
         },
         'required': <String>['route'],
         'additionalProperties': false,
@@ -927,6 +934,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           },
           'snapshot': _kSnapshotProperty,
           'includeSnapshot': _kIncludeSnapshotProperty,
+          'until': _kUntilProperty,
+          'untilTimeoutMs': _kUntilTimeoutMsProperty,
         },
         'required': <String>['key'],
         'additionalProperties': false,
@@ -2002,6 +2011,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           },
           'checkStable': _kCheckStableProperty,
           'checkReceivesEvents': _kCheckReceivesEventsProperty,
+          'until': _kUntilProperty,
+          'untilTimeoutMs': _kUntilTimeoutMsProperty,
         },
         'required': <String>['ref', 'text'],
         'additionalProperties': false,
@@ -2381,7 +2392,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           '- The batch stops at the first failing step and returns '
           '`step N failed (exit C)` with that step\'s output; pass '
           '`continue: true` to run every step and report the first '
-          'failure.\n'
+          'failure. A step whose `--until` text does not appear fails.\n'
           '- A step cannot be another run, nor a verb that does not run '
           'on the connected app (resize, device, install, doctor, '
           'perf_campaign, perf_compare); a step that ends the app '

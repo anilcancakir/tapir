@@ -543,6 +543,8 @@ once when the ref goes stale mid-fill. Replaces the manual focus + clear + type 
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. `diff` returns only the snapshot lines the fill changed since your last unfiltered snapshot (see [`tapir_tap`](#tapir_tap)). |
+| `until` | string | no | Text to wait for after the fill (see [`tapir_tap`](#tapir_tap)). A fill with `effect.verified: false` does not wait, and its response has neither `untilMatched` nor `alreadyPresent`. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
@@ -765,6 +767,8 @@ when Magic is installed, falling back to `Navigator.of(root).pushNamed(...)`.
 | `route` | string | yes | Route path. Must start with `/`. Example: `/monitors/123`. |
 | `includeSnapshot` | boolean | no | Embed the post-navigation snapshot. Default `true`. |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. After a navigation `diff` mostly shows a whole new screen; it pays off when the route only changes a part of it. |
+| `until` | string | no | Text to wait for after the navigation (see [`tapir_tap`](#tapir_tap)). It waits on `navigated: false` too, so it confirms a page in an app without a Router. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
@@ -1164,6 +1168,8 @@ press, without a lifecycle change. Focus the user cleared with `unfocus()` stays
 | `key` | string | yes | Logical key label (e.g. `Enter`, `Escape`, `Tab`, `ArrowDown`), or one letter or digit (`S`, `7`). |
 | `snapshot` | string | no | `full`, `diff` or `none`. Overrides `includeSnapshot`. |
 | `includeSnapshot` | boolean | no | Embed the post-key snapshot. Default `true`. |
+| `until` | string | no | Text to wait for after the press (see [`tapir_tap`](#tapir_tap)). |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 | `modifiers` | array<string> | no | Subset of `control` (or `ctrl`), `shift`, `alt`, `meta`, in any case. Each is held down before the key and released after it, even when delivery throws, so exact-match shortcuts such as Shift+Tab or Ctrl+S fire. An unknown name is an error before anything is pressed. On the CLI this is a comma list (`--modifiers=control,shift`). |
 
 ### Returns
@@ -1315,7 +1321,8 @@ are already known. See [tapir:run](../commands/tapir-run.md) for the step gramma
 Text: one line per step (`[1/3] tap --ref=e5 ok: <first output line, cut to 120
 characters>`), then the last step's full output. The batch stops at the first failing step
 and returns `step N failed (exit C): <step>` with that step's output; with `continue: true`
-it runs every step and reports the first failure. A step cannot be another `tapir_run`, nor a
+it runs every step and reports the first failure. A step with `--until=<text>` whose text does
+not appear fails this way, although its action was sent: do not repeat it. A step cannot be another `tapir_run`, nor a
 verb that does not run on the connected app (resize_viewport, device_profile, install, doctor, perf_campaign,
 perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--text`,
 `--key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
@@ -1659,8 +1666,8 @@ detached render objects). A button whose host rebuilt it into a shifted slot bet
 | `checkStable` | boolean | no | Run the Stable actionability gate. Default `true`. |
 | `checkReceivesEvents` | boolean | no | Run the Receives-Events actionability gate. Default `true`. |
 | `retarget` | boolean | no | Default `true`: a tap on a merged boundary goes to its one labelled control. `false` taps the boundary centre. |
-| `until` | string | no | After the tap settles, poll the live element tree for a `Text` equal to this value (up to `untilTimeoutMs`) and add an `untilMatched` boolean. Confirms a navigation / state change in one call. Default off, which keeps the response shape unchanged. |
-| `untilTimeoutMs` | integer | no | Poll ceiling for `until`, in milliseconds. Default `3000`. |
+| `until` | string | no | After the tap, wait for a `Text` equal to this value on the active route; a covered route and an `Offstage` subtree do not count. Adds `untilMatched` and `alreadyPresent`. An empty value counts as not given. |
+| `untilTimeoutMs` | integer | no | Timeout in milliseconds for `until`. Default `3000`. |
 
 ### Returns
 
@@ -1671,9 +1678,12 @@ enclosing route name), false on no measured change; any other semantics property
 compared. `routeChanged: true` is added when the top route of the root navigator, or of the
 navigator holding the tapped widget, changed (a dialog, sheet, menu, or a pushed or popped
 page), which `changed` does not see; it is absent otherwise, and both can be true together. A route on a different nested navigator or a change elsewhere on
-the page is covered by neither: check with `tapir_snap` or `tapir_get_routes`. With `until` set
-the response also carries `untilMatched: true|false` (true when the expected text appeared
-within the window).
+the page is covered by neither: check with `tapir_snap` or `tapir_get_routes`.
+
+With `until` set the response also carries `untilMatched` (the text was found in time) and
+`alreadyPresent` (it was on screen before the tap, so a match proves nothing). The snapshot is
+taken after the wait. `untilMatched: false` is not an error result: the tap was sent and the text
+did not appear, so take a snapshot instead of tapping again.
 
 **A merge boundary taps its own control.** A tap at the centre of a `MergeSemantics`
 boundary can land on another handler (a full-frame stage) while the gate still says

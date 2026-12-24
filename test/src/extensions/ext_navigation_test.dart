@@ -972,6 +972,62 @@ void main() {
     });
   });
 
+  group('extTapirNavigateHandler until', () {
+    Future<Map<String, dynamic>> navigate(
+      WidgetTester tester,
+      String until,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          initialRoute: '/',
+          routes: <String, WidgetBuilder>{
+            '/': (BuildContext context) => const Scaffold(body: Text('Home')),
+            '/late': (BuildContext context) => Scaffold(
+              body: FutureBuilder<void>(
+                future: Future<void>.delayed(const Duration(milliseconds: 400)),
+                builder: (_, AsyncSnapshot<void> state) => Text(
+                  state.connectionState == ConnectionState.done
+                      ? 'Reports'
+                      : 'Loading',
+                ),
+              ),
+            ),
+          },
+        ),
+      );
+      final Future<developer.ServiceExtensionResponse> future =
+          extTapirNavigateHandler('ext.tapir.navigate', <String, String>{
+            'route': '/late',
+            'includeSnapshot': 'false',
+            'until': until,
+            'untilTimeoutMs': '1000',
+          });
+      for (int i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      return jsonDecode((await future).result!) as Map<String, dynamic>;
+    }
+
+    testWidgets('confirms a page a Navigator 1.0 app cannot URL-verify', (
+      WidgetTester tester,
+    ) async {
+      final Map<String, dynamic> body = await navigate(tester, 'Reports');
+
+      expect(body['navigated'], isFalse);
+      expect(body['alreadyPresent'], isFalse);
+      expect(body['untilMatched'], isTrue);
+    });
+
+    testWidgets('a text that never shows is a miss, not an error', (
+      WidgetTester tester,
+    ) async {
+      final Map<String, dynamic> body = await navigate(tester, 'Invoices');
+
+      expect(body['untilMatched'], isFalse);
+    });
+  });
+
   group('extTapirNavigateBackHandler snapshot-in-response', () {
     testWidgets('embeds snapshot field in success response by default', (
       WidgetTester tester,

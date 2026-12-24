@@ -49,6 +49,8 @@ A step that ends or restarts the app (`tapir:close_app`, `tapir:perf_run`) is ac
 
 A step that fails does so with the verb's own exit code (`tap` with no target returns `1` from its own check) and a verb that throws exits `3`; the batch carries on only with `--continue`.
 
+`--until=<text>` on a `tap`, `fill`, `press_key` or `navigate` step makes the batch wait for that text before the next step. When it does not appear the step exits `1`, so the batch stops there: the action itself was sent, so take a snapshot rather than running the batch again. See [Waiting for the result](tapir-tap.md#waiting-for-the-result).
+
 ---
 
 <a name="output"></a>
@@ -131,7 +133,7 @@ The response is the same text the CLI prints.
 dart run tapir tapir:run \
   "fill --find=Email --text=alice@example.com" \
   "fill --find=Password --text=hunter2" \
-  "tap --find='Sign in'" \
+  "tap --find='Sign in' --until='Welcome back'" \
   "snap --interactiveOnly"
 ```
 

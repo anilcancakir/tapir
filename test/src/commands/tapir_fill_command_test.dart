@@ -205,6 +205,58 @@ void main() {
       );
     });
 
+    group('--until', () {
+      const Map<String, dynamic> verified = {
+        'effect': {'kind': 'text', 'verified': true, 'value': 'hello'},
+      };
+      const Map<String, dynamic> unverified = {
+        'effect': {'kind': 'text', 'verified': false, 'value': 'hel'},
+      };
+
+      Future<(int, String)> fill(
+        Map<String, dynamic> response, {
+        bool json = false,
+      }) async {
+        final output = BufferedOutput();
+        final ctx = _StubContext(
+          input: MapInput({
+            'ref': 'e5',
+            'text': 'hello',
+            'until': 'Looks good',
+            'untilTimeoutMs': '800',
+            'json': json,
+          }),
+          output: output,
+          response: response,
+        );
+        final exit = await TapirFillCommand().handle(ctx);
+        expect(ctx.lastParams, containsPair('until', 'Looks good'));
+        expect(ctx.lastParams, containsPair('untilTimeoutMs', '800'));
+        return (exit, output.content);
+      }
+
+      test('a hit exits 0 and a miss exits 1 after the summary', () async {
+        final hit = await fill(const {...verified, 'untilMatched': true});
+        final miss = await fill(const {...verified, 'untilMatched': false});
+
+        expect(hit.$1, equals(0));
+        expect(hit.$2, contains('Filled e5'));
+        expect(miss.$1, equals(1));
+        expect(miss.$2, contains('fill done, but "Looks good" did not appear'));
+      });
+
+      test('an unverified fill keeps its own error alone', () async {
+        for (final bool json in [false, true]) {
+          final (exit, content) = await fill(unverified, json: json);
+
+          expect(exit, equals(1));
+          expect(content, contains('Fill not verified: e5 holds "hel"'));
+          expect(content, isNot(contains('did not appear')));
+          expect(content, isNot(contains('older tapir')));
+        }
+      });
+    });
+
     test(
       '--snapshot passes the mode through and prints the text after',
       () async {

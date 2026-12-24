@@ -142,6 +142,35 @@ void main() {
       });
     });
 
+    test('--until decides the exit code, confirmed route or not', () async {
+      Future<(int, String)> navigate(Map<String, dynamic> response) async {
+        final output = BufferedOutput();
+        final ctx = _StubContext(
+          input: MapInput(const {'route': '/forms', 'until': 'Forms'}),
+          output: output,
+          response: response,
+        );
+        final exit = await TapirNavigateCommand().handle(ctx);
+        expect(ctx.lastParams, containsPair('until', 'Forms'));
+        return (exit, output.content);
+      }
+
+      final hit = await navigate(const {
+        'navigated': false,
+        'untilMatched': true,
+      });
+      final miss = await navigate(const {
+        'navigated': true,
+        'untilMatched': false,
+      });
+
+      expect(hit.$1, equals(0));
+      expect(hit.$2, contains('not confirmed'));
+      expect(miss.$1, equals(1));
+      expect(miss.$2, contains('Navigated to /forms'));
+      expect(miss.$2, contains('navigate done, but "Forms" did not appear'));
+    });
+
     test(
       '--snapshot passes the mode through and prints the text after',
       () async {

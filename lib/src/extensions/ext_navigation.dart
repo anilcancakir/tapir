@@ -12,6 +12,7 @@ import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/perf_interaction.dart';
+import '../utils/until.dart';
 import 'ext_modal_router.dart';
 import 'ext_snapshot.dart' show snapshotForAction;
 
@@ -168,6 +169,10 @@ Map<String, dynamic> buildGetRoutesResponse() => <String, dynamic>{
 ///   embedding the post-navigation accessibility snapshot in the response.
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
+/// - `until` / `untilTimeoutMs` (optional): wait for a text after the
+///   navigation and add `untilMatched` and `alreadyPresent`; see [UntilText].
+///   `navigated: false` waits too: it is what an app without a Router answers
+///   for a push that landed, and the text can settle it.
 ///
 /// On success (default), with the snapshot under `snapshot`:
 /// `{ "navigated": true, "route": "/dashboard", "exactPath": true }`.
@@ -196,6 +201,9 @@ Future<developer.ServiceExtensionResponse> extTapirNavigateHandler(
         TapirErrorEnvelope.missingParam('route'),
       );
     }
+
+    // Read before the modals go: a text in one of them was there already.
+    final UntilText? until = UntilText.beforeAction(params);
 
     await runPerfInteraction<void>('navigate', route, () async {
       // 2. Dismiss open modal overlays so navigation is unobstructed.
@@ -296,6 +304,7 @@ Future<developer.ServiceExtensionResponse> extTapirNavigateHandler(
                 'router did not honor the new route; observed URI did not '
                 'change. Route may be unregistered or guarded by a redirect.',
           };
+    if (until != null) payload.addAll(await until.afterAction());
     try {
       payload.addAll(await snapshotForAction(params));
     } catch (e) {

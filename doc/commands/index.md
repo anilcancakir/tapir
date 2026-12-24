@@ -56,7 +56,7 @@ Pointer-driven actions that synthesise touch, mouse, or pen events at a widget l
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| [`tapir:tap`](tapir-tap.md) | Tap a widget. | connected | ext.tapir.tap |
+| [`tapir:tap`](tapir-tap.md) | Tap a widget. `--until=<text>` waits for the result and exits 1 when it does not appear. | connected | ext.tapir.tap |
 | `tapir:hover` | Hover the pointer over a widget. | connected | ext.tapir.hover |
 | `tapir:drag` | Drag from one widget to another; `--fromRef` and `--toRef` take a ref token or a selector. | connected | ext.tapir.drag |
 | `tapir:scroll` | Scroll the scrollable around the target widget. | connected | ext.tapir.scroll |
@@ -69,8 +69,8 @@ Keyboard-shaped actions. `tapir:type` emits a character sequence; `tapir:press_k
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
 | `tapir:type` | Type text into a text field. | connected | ext.tapir.type |
-| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field in one call (retries once on a stale handle). | connected | ext.tapir.fill |
-| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. The window need not be in front: parked focus is given back first. The summary adds what the press met when that is worth knowing: `Pressed Enter (gave focus back to "Email")`, `Pressed F5 (no widget consumed the key; it went to "Email")`. The exit code stays 0, since a shortcut can act without consuming the key. | connected | ext.tapir.press_key |
+| [`tapir:fill`](tapir-fill.md) | Focus, clear, type, and settle a text field in one call (retries once on a stale handle). Takes `--until` like `tapir:tap`. | connected | ext.tapir.fill |
+| `tapir:press_key` | Synthesise a hardware-key event on the currently focused widget. The window need not be in front: parked focus is given back first. The summary adds what the press met when that is worth knowing: `Pressed Enter (gave focus back to "Email")`, `Pressed F5 (no widget consumed the key; it went to "Email")`. Neither note changes the exit code, since a shortcut can act without consuming the key; [`--until=<text>`](tapir-tap.md#waiting-for-the-result) checks the result and exits 1 when the text does not appear. | connected | ext.tapir.press_key |
 | `tapir:clear` | Empty the text content of a text field. | connected | ext.tapir.clear |
 | `tapir:select_option` | Select an option in a DropdownButton (calls its `onChanged`). | connected | ext.tapir.select_option |
 | `tapir:set_checkbox` | Set the checked state of a checkbox, switch or radio, from any library. The control is scrolled into view and gated like a tap, with the same `--[no-]checkStable` and `--[no-]checkReceivesEvents` flags; `--value` takes `true`, `false`, `1` or `0`. | connected | ext.tapir.set_checkbox |
@@ -84,7 +84,7 @@ Route-table manipulation against the active `Navigator`. `tapir:dismiss_modals` 
 
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
-| `tapir:navigate` | Navigate the running app to a named route via the active Navigator. | connected | ext.tapir.navigate |
+| `tapir:navigate` | Navigate the running app to a named route via the active Navigator. An unconfirmed route is a warning with exit 0; [`--until=<text>`](tapir-tap.md#waiting-for-the-result) waits for a text of the page and exits 1 when it does not appear. | connected | ext.tapir.navigate |
 | `tapir:navigate_back` | Pop the topmost route off the active Navigator (mirrors browser back). | connected | ext.tapir.navigate_back |
 | `tapir:get_routes` | Print the mounted Router's location (`uri`), the top page name and a title hint as JSON. | connected | ext.tapir.get_routes |
 | `tapir:dismiss_modals` | Dismiss all open modals, bottom sheets, and dialogs in the running app. | connected | ext.tapir.dismiss_modals |

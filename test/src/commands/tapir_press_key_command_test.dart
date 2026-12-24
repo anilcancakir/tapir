@@ -76,6 +76,34 @@ void main() {
       expect(ctx.lastMethod, isNull);
     });
 
+    test('--until exits 1 on a miss and keeps the focus report', () async {
+      final output = BufferedOutput();
+      final ctx = _StubContext(
+        input: MapInput(const {
+          'key': 'Enter',
+          'until': 'Saved',
+          'includeSnapshot': true,
+        }),
+        output: output,
+        response: const {
+          'focus': {'node': null, 'restored': false},
+          'consumed': false,
+          'untilMatched': false,
+          'snapshot': '- text "Draft"',
+        },
+      );
+
+      final exit = await TapirPressKeyCommand().handle(ctx);
+
+      expect(exit, equals(1));
+      expect(ctx.lastParams, containsPair('until', 'Saved'));
+      final List<String> lines = output.content.trim().split('\n');
+      expect(lines, hasLength(3));
+      expect(lines[0], contains('Pressed Enter (no widget consumed the key'));
+      expect(lines[1], equals('- text "Draft"'));
+      expect(lines[2], contains('press_key done, but "Saved" did not appear'));
+    });
+
     group('.handle() outcome summary', () {
       test('--modifiers presses without a not-applied notice', () async {
         final output = BufferedOutput();

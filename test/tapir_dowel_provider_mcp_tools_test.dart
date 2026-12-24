@@ -664,6 +664,42 @@ void main() {
       });
     });
 
+    test('until is one contract on tap, fill, press_key and navigate', () {
+      final carriers = <String, Map<String, dynamic>>{};
+      for (final tool in tools) {
+        final properties =
+            tool.inputSchema['properties'] as Map<String, dynamic>;
+        if (properties.containsKey('until')) carriers[tool.name] = properties;
+      }
+
+      expect(
+        carriers.keys,
+        unorderedEquals(<String>[
+          'tapir_tap',
+          'tapir_fill',
+          'tapir_press_key',
+          'tapir_navigate',
+        ]),
+      );
+      final shared = carriers['tapir_tap']!;
+      for (final MapEntry(key: name, value: properties) in carriers.entries) {
+        expect(properties['until'], same(shared['until']), reason: name);
+        expect(
+          properties['untilTimeoutMs'],
+          same(shared['untilTimeoutMs']),
+          reason: name,
+        );
+      }
+      expect(
+        (shared['until'] as Map<String, dynamic>)['description'],
+        allOf(contains('`untilMatched`'), contains('`alreadyPresent`')),
+      );
+      expect(
+        (shared['untilTimeoutMs'] as Map<String, dynamic>)['type'],
+        'integer',
+      );
+    });
+
     test('the snapshot knob is the same enum on every verb that has it', () {
       for (final tool in tools) {
         final properties =

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 
@@ -2408,6 +2409,147 @@ void main() {
         expect(decoded['untilMatched'], isFalse);
       },
     );
+
+    Future<Map<String, dynamic>> tapUntil(
+      WidgetTester tester,
+      Finder target,
+      Map<String, String> params,
+    ) async {
+      final String ref = registerRefForTesting(
+        rect: tester.getRect(target),
+        element: tester.element(target),
+        groupId: 'g',
+        isTextField: false,
+      );
+      final future = tapirTapHandler('ext.tapir.tap', <String, String>{
+        'ref': ref,
+        'checkStable': 'false',
+        'checkReceivesEvents': 'false',
+        'includeSnapshot': 'false',
+        'untilTimeoutMs': '500',
+        ...params,
+      });
+      for (int i = 0; i < 24; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      return jsonDecode((await future).result!) as Map<String, dynamic>;
+    }
+
+    testWidgets('alreadyPresent tells a text the tap added from one that was '
+        'there', (WidgetTester tester) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      final Map<String, dynamic> first = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!'},
+      );
+      final Map<String, dynamic> second = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!'},
+      );
+
+      expect(first['untilMatched'], isTrue);
+      expect(first['alreadyPresent'], isFalse);
+      expect(second['untilMatched'], isTrue);
+      expect(second['alreadyPresent'], isTrue);
+    });
+
+    testWidgets('without until, or with an empty one, neither key is there', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      for (final Map<String, String> params in <Map<String, String>>[
+        const <String, String>{},
+        const <String, String>{'until': ''},
+      ]) {
+        final Map<String, dynamic> decoded = await tapUntil(
+          tester,
+          find.byType(ElevatedButton),
+          params,
+        );
+
+        expect(decoded, isNot(contains('untilMatched')));
+        expect(decoded, isNot(contains('alreadyPresent')));
+      }
+    });
+
+    testWidgets('a text on a covered route is no match', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Text('Saved'))),
+      );
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () {},
+                    child: const Text('noop'),
+                  ),
+                ),
+              ),
+            ),
+      );
+      await tester.pumpAndSettle();
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Saved'},
+      );
+
+      expect(decoded['alreadyPresent'], isFalse);
+      expect(decoded['untilMatched'], isFalse);
+    });
+
+    testWidgets('the snapshot is taken after the wait', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      resetSnapshotBaselineForTesting();
+      addTearDown(resetSnapshotBaselineForTesting);
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: _RevealOnTap(delay: const Duration(milliseconds: 300)),
+        ),
+      );
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!', 'includeSnapshot': 'true'},
+      );
+
+      expect(decoded['untilMatched'], isTrue);
+      expect(decoded['snapshot'], contains('Revealed!'));
+      semantics.dispose();
+    });
+
+    testWidgets('a text on screen when the time is up is not a miss', (
+      WidgetTester tester,
+    ) async {
+      _useSmallView(tester);
+      await tester.pumpWidget(MaterialApp(home: _RevealOnTap()));
+
+      final Map<String, dynamic> decoded = await tapUntil(
+        tester,
+        find.byType(ElevatedButton),
+        const <String, String>{'until': 'Revealed!', 'untilTimeoutMs': '0'},
+      );
+
+      expect(decoded['untilMatched'], isTrue);
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -3445,12 +3587,19 @@ class _CounterState extends State<_Counter> {
 /// Minimal widget whose button reveals a "Revealed!" Text on tap. Used by the
 /// `--until` success test.
 class _RevealOnTap extends StatefulWidget {
+  const _RevealOnTap({this.delay = Duration.zero});
+
+  /// How long after the tap the text shows; zero is the same frame.
+  final Duration delay;
+
   @override
   State<_RevealOnTap> createState() => _RevealOnTapState();
 }
 
 class _RevealOnTapState extends State<_RevealOnTap> {
   bool _revealed = false;
+
+  void _reveal() => setState(() => _revealed = true);
 
   @override
   Widget build(BuildContext context) {
@@ -3460,7 +3609,9 @@ class _RevealOnTapState extends State<_RevealOnTap> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             ElevatedButton(
-              onPressed: () => setState(() => _revealed = true),
+              onPressed: () => widget.delay == Duration.zero
+                  ? _reveal()
+                  : Timer(widget.delay, _reveal),
               child: const Text('reveal'),
             ),
             if (_revealed) const Text('Revealed!'),

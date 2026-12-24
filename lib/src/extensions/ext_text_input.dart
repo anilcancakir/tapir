@@ -17,6 +17,7 @@ import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/key_press.dart';
 import '../utils/perf_interaction.dart';
+import '../utils/until.dart';
 import 'ext_pointer.dart';
 import 'ext_snapshot.dart' show tapirSnapBuild, snapshotForAction;
 
@@ -766,6 +767,8 @@ Future<developer.ServiceExtensionResponse> tapirTypeHandler(
 ///   embedding the post-action accessibility snapshot in the response.
 /// - `snapshot` (optional, `full` | `diff` | `none`): overrides
 ///   `includeSnapshot`; see [snapshotForAction].
+/// - `until` / `untilTimeoutMs` (optional): wait for a text after the press
+///   and add `untilMatched` and `alreadyPresent`; see [UntilText].
 ///
 /// Response (success, default):
 /// ```json
@@ -789,6 +792,7 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
     }
 
     final List<String> modifiers = _parseModifiers(params['modifiers']);
+    final UntilText? until = UntilText.beforeAction(params);
 
     final KeyPressReport report = await runPerfInteraction<KeyPressReport>(
       'press_key',
@@ -814,6 +818,8 @@ Future<developer.ServiceExtensionResponse> tapirPressKeyHandler(
       'focus': report.focusJson,
       'consumed': report.consumed,
     };
+    if (until != null) payload.addAll(await until.afterAction());
+
     // Snapshot build needs a live widget tree; in headless test contexts
     // (plain `test()` with no `pumpWidget`) the walk produces an empty
     // YAML, so the embed is left out.

@@ -15,11 +15,11 @@ import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/perf_interaction.dart';
 import '../utils/tap_owner.dart';
+import '../utils/until.dart';
 import 'ext_find.dart';
 import 'ext_modal_router.dart' show topRouteOf;
 import 'ext_navigation.dart' show findOutermostNavigator;
 import 'ext_snapshot.dart' show snapshotForAction;
-import 'ext_wait_find.dart' show findByTextWaitLoop;
 
 import 'package:dowel/dowel.dart';
 
@@ -255,13 +255,6 @@ RefEntry _relocateStaleRef(String ref, RefEntry stale) {
 /// Flutter's gesture recognizer logic.
 const int _kDragSteps = 5;
 
-/// Default poll ceiling (ms) for the `until` text-confirmation on tap.
-const int _kDefaultUntilMs = 3000;
-
-/// Poll cadence (ms) for the `until` text-confirmation loop. Must be >= 100
-/// (the [findByTextWaitLoop] CPU-constraint assertion).
-const int _kUntilPollIntervalMs = 100;
-
 /// Pointer ID used for single-touch events (tap, hover).
 ///
 /// The framework caches a hit-test result keyed by pointer ID for the
@@ -453,17 +446,16 @@ Future<void> _injectTap(
 /// { "ref": "e3", "effect": {"kind": "treeChanged", "changed": true} }
 /// ```
 ///
-/// - `until` (optional): when set, after the tap settles the handler polls the
-///   live element tree for a [Text] widget whose data equals this string and
-///   adds an `untilMatched: true|false` field reporting whether it appeared
-///   within `untilTimeoutMs`. Confirms a navigation / state change produced
-///   the expected text (Playwright `waitFor`-after-click parity) in one call,
-///   so the agent does not need a separate `tapir_wait_for` round-trip.
+/// - `until` (optional): wait after the tap for a [Text] with exactly this
+///   data on the active route, before the snapshot is built. The response adds
+///   `untilMatched` and `alreadyPresent` (it was there before the tap, so a
+///   match proves nothing); a miss is not an error. See [UntilText].
 /// - `untilTimeoutMs` (optional, default 3000): poll ceiling for `until`.
 ///
 /// With `until: 'Welcome'`:
 /// ```json
-/// { "ref": "e3", "untilMatched": true, "snapshot": "<yaml>" }
+/// { "ref": "e3", "untilMatched": true, "alreadyPresent": false,
+///   "snapshot": "<yaml>" }
 /// ```
 Future<developer.ServiceExtensionResponse> tapirTapHandler(
   String method,
@@ -563,6 +555,7 @@ Future<developer.ServiceExtensionResponse> tapirTapHandler(
       : null;
   final Offset dispatchCenter = moved?.target ?? liveCenter;
   final Element element = entry.element;
+  final UntilText? until = UntilText.beforeAction(params);
   try {
     await runPerfInteraction<void>(
       'tap',
@@ -654,31 +647,9 @@ Future<developer.ServiceExtensionResponse> tapirTapHandler(
     );
   }
 
-  // 3b. Until-text confirmation (opt-in `until`). When enabled, poll the live
-  //     element tree for a Text widget whose data equals the expected string
-  //     and add `untilMatched` to the payload. Reuses [findByTextWaitLoop]
-  //     (the same poll loop tapir_wait_for uses) so the cadence + fake-async
-  //     behaviour match. Failures here are post-dispatch noise: the tap
-  //     already fired, so the field is simply omitted on error.
-  final String? until = params['until'];
-  if (until != null && until.isNotEmpty) {
-    try {
-      final int untilTimeoutMs =
-          int.tryParse(params['untilTimeoutMs'] ?? '') ?? _kDefaultUntilMs;
-      final Map<String, dynamic> result = await findByTextWaitLoop(
-        text: until,
-        timeoutMs: untilTimeoutMs,
-        pollIntervalMs: _kUntilPollIntervalMs,
-      );
-      payload['untilMatched'] = result['matched'] == true;
-    } catch (e) {
-      developer.log(
-        '[tapir] ext.tapir.tap: post-dispatch until poll swallowed '
-        'for ref "$ref": $e',
-        name: 'tapir',
-      );
-    }
-  }
+  // 3b. Wait for the `until` text before the snapshot, so the snapshot shows
+  //     the settled screen.
+  if (until != null) payload.addAll(await until.afterAction());
 
   // 4. Build the post-action snapshot (Playwright parity) and embed it
   //    under `snapshot`. Snapshot-build failures are post-dispatch noise

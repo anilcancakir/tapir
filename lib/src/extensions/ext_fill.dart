@@ -11,6 +11,7 @@ import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/perf_interaction.dart';
+import '../utils/until.dart';
 import 'ext_pointer.dart' show resolveRefForAction;
 import 'ext_snapshot.dart' show snapshotForAction;
 import 'ext_text_input.dart'
@@ -69,6 +70,9 @@ void registerFillExtension() {
 ///   `includeSnapshot`; see [snapshotForAction]. The clear and type steps run
 ///   with no snapshot of their own, so a `diff` is against the snapshot taken
 ///   before the fill.
+/// - `until` / `untilTimeoutMs` (optional): wait for a text after the fill and
+///   add `untilMatched` and `alreadyPresent`; see [UntilText]. A fill whose
+///   `effect.verified` is false does not wait and carries neither key.
 ///
 /// Response (success, default):
 /// ```json
@@ -97,7 +101,9 @@ Future<developer.ServiceExtensionResponse> tapirFillHandler(
     //    handle retry the whole sequence a single time; the second pass
     //    re-resolves the ref against the now-settled tree before the steps.
     //    One interaction spans both passes: the focus, clear and type steps
-    //    join it rather than opening three.
+    //    join it rather than opening three. The `until` text is read before
+    //    the first pass, since a retry may follow a partial write.
+    final UntilText? until = UntilText.beforeAction(params);
     final developer.ServiceExtensionResponse? outcome =
         await runPerfInteraction(
           'fill',
@@ -124,6 +130,8 @@ Future<developer.ServiceExtensionResponse> tapirFillHandler(
     //    settled.
     final Map<String, dynamic> typed =
         jsonDecode(outcome.result!) as Map<String, dynamic>;
+    final Map<String, dynamic>? effect =
+        typed['effect'] as Map<String, dynamic>?;
     final Map<String, dynamic> payload = <String, dynamic>{
       'ref': ref,
       'text': typed['text'] ?? params['text'],
@@ -131,11 +139,16 @@ Future<developer.ServiceExtensionResponse> tapirFillHandler(
       // The type step read the value back off the live controller; carry
       // that verdict up rather than restating `filled: true`, which only
       // says the sequence ran.
-      if (typed['effect'] != null) 'effect': typed['effect'],
+      'effect': ?effect,
       // What the type step's gate could not confirm; dropping it made an
       // indeterminate receives-events check read as a clean pass.
       if (typed['checks'] != null) 'checks': typed['checks'],
     };
+
+    // 4. A write that did not stick cannot bring the text up.
+    if (until != null && effect?['verified'] != false) {
+      payload.addAll(await until.afterAction());
+    }
     try {
       payload.addAll(await snapshotForAction(params));
     } catch (e) {

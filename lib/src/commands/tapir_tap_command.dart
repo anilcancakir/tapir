@@ -5,6 +5,7 @@ import 'package:dowel/dowel.dart';
 import 'frame_warning_output.dart';
 import 'json_output.dart';
 import 'ref_option.dart';
+import 'until_option.dart';
 import 'web_visibility.dart';
 
 /// `dowel tapir:tap --ref=<eN>` (or `--find=<label>`, `--find-key=<key>`):
@@ -53,16 +54,7 @@ class TapirTapCommand extends DowelCommand {
           '--no-retarget taps the boundary centre instead.',
       defaultsTo: true,
     );
-    parser.addOption(
-      'until',
-      help:
-          'After the tap, poll the live tree for a Text equal to this value '
-          'and add an `untilMatched` boolean to the response.',
-    );
-    parser.addOption(
-      'untilTimeoutMs',
-      help: 'Timeout in milliseconds for --until polling (default 3000).',
-    );
+    addUntilOptions(parser);
   }
 
   @override
@@ -77,9 +69,6 @@ class TapirTapCommand extends DowelCommand {
     final checkReceivesEvents =
         (ctx.input.option('checkReceivesEvents') as bool?) ?? true;
     final retarget = (ctx.input.option('retarget') as bool?) ?? true;
-    final until = ctx.input.option('until') as String?;
-    final untilTimeoutMs = ctx.input.option('untilTimeoutMs') as String?;
-    final hasUntil = until != null && until.isNotEmpty;
     final params = <String, String>{
       'ref': ref,
       if (snapshotMode != null)
@@ -89,18 +78,33 @@ class TapirTapCommand extends DowelCommand {
       'checkStable': checkStable.toString(),
       'checkReceivesEvents': checkReceivesEvents.toString(),
       if (!retarget) 'retarget': 'false',
-      if (hasUntil) 'until': until,
-      if (untilTimeoutMs != null && untilTimeoutMs.isNotEmpty)
-        'untilTimeoutMs': untilTimeoutMs,
+      ...untilParams(ctx),
     };
     final response = await callExtensionVisible(ctx, 'ext.tapir.tap', params);
     reportFrameWarning(ctx, response);
     _reportTapOutsideOwner(ctx, response);
-    // Print the envelope when the caller asked for it, or when they asked
-    // for a field that only lives in it (a snapshot, an `untilMatched`).
-    if (wantsJson(ctx) || includeSnapshot || hasUntil) {
+    return finishWithUntil(
+      ctx,
+      response,
+      verb: 'tap',
+      printResult: () => _printResult(
+        ctx,
+        response,
+        ref: ref,
+        includeSnapshot: includeSnapshot,
+      ),
+    );
+  }
+
+  void _printResult(
+    DowelContext ctx,
+    Map<String, dynamic> response, {
+    required String ref,
+    required bool includeSnapshot,
+  }) {
+    if (printsEnvelope(ctx, includeSnapshot: includeSnapshot)) {
       ctx.output.writeln(jsonEncode(response));
-      return 0;
+      return;
     }
 
     // The summary names the one field worth reading. `effect.changed` is
@@ -118,7 +122,6 @@ class TapirTapCommand extends DowelCommand {
     });
     final snapshot = response['snapshot'] as String?;
     if (snapshot != null) ctx.output.writeln(snapshot);
-    return 0;
   }
 
   /// The summary suffix for a tap that was sent to the labelled control
