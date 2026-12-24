@@ -4,6 +4,8 @@ import 'dart:developer' as developer;
 import 'package:dowel/dowel.dart';
 
 import 'frame_sync.dart';
+// `dart:io` does not exist on the web.
+import 'tester_view.dart' if (dart.library.io) 'tester_view_io.dart';
 
 /// The shape every `ext.tapir.*` handler has.
 typedef TapirExtensionHandler =
@@ -30,6 +32,9 @@ final Object _reresolvedKey = Object();
 /// on every call because the OS flips a hidden window back to `hidden` on
 /// its next occlusion event.
 ///
+/// On `flutter-tester` it also waits for a view change in progress, so a verb
+/// sent right after a hot restart does not read the app at its boot size.
+///
 /// Verbs that must observe the engine as it is (perf, boot, console,
 /// exceptions, evaluate, close) pass `ensureFrames: false` and get [handler]
 /// back unchanged.
@@ -40,6 +45,8 @@ TapirExtensionHandler wrapTapirHandler(
   if (!ensureFrames) return handler;
 
   return (String method, Map<String, String> params) async {
+    final Future<void>? viewChange = pendingTesterView;
+    if (viewChange != null) await viewChange;
     final bool forced = await ensureFramesProduced();
 
     return Zone.current

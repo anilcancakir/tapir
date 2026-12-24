@@ -417,6 +417,17 @@ void main() {
       expect(resize.description, contains('--hold'));
     });
 
+    test('the emulation tools say what they do on flutter-tester', () {
+      for (final String name in <String>[
+        'tapir_resize_viewport',
+        'tapir_device_profile',
+      ]) {
+        final tool = tools.firstWhere((t) => t.name == name);
+        expect(tool.description, contains('flutter-tester'));
+        expect(tool.description, contains('hot restart'));
+      }
+    });
+
     test(
       'no two descriptors share an extensionMethod (no overlap, no gap)',
       () {

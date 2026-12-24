@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dowel/dowel.dart';
@@ -92,6 +93,124 @@ void main() {
     expect(content, contains('desktop-1440: 1440x900 @ 1.0x'));
     expect(content, contains('mobile=true'));
     expect(content, contains('mobile=false'));
+  });
+
+  group('on flutter-tester', () {
+    late List<Map<String, dynamic>> viewCalls;
+
+    /// Runs the command against a VM Service that echoes `ext.tapir.view`.
+    Future<(int, String)> profile(Map<String, Object?> input) async {
+      viewCalls = <Map<String, dynamic>>[];
+      final HttpServer server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((HttpRequest request) async {
+        final WebSocket socket = await WebSocketTransformer.upgrade(request);
+        socket.listen((Object? message) {
+          final call = jsonDecode(message! as String) as Map<String, dynamic>;
+          Map<String, Object?> result = <String, Object?>{
+            'type': 'VM',
+            'isolates': <Map<String, Object?>>[
+              <String, Object?>{
+                'type': '@Isolate',
+                'id': 'isolates/1',
+                'name': 'main',
+                'number': '1',
+                'isSystemIsolate': false,
+                'isolateGroupId': 'isolateGroups/1',
+              },
+            ],
+          };
+          if (call['method'] == 'ext.tapir.view') {
+            final params = Map<String, dynamic>.of(
+              call['params'] as Map<String, dynamic>,
+            )..remove('isolateId');
+            viewCalls.add(params);
+            result = <String, Object?>{
+              'width': double.parse('${params['width'] ?? 800}'),
+              'height': double.parse('${params['height'] ?? 600}'),
+              'dpr': double.parse('${params['dpr'] ?? 3}'),
+              'platform': params['platform'] ?? 'android',
+            };
+          }
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'jsonrpc': '2.0',
+              'id': call['id'],
+              'result': result,
+            }),
+          );
+        });
+      });
+
+      final dir = await Directory('${tempDir.path}/.dowel')
+          .create(recursive: true);
+      await File('${dir.path}/state.json').writeAsString(
+        jsonEncode(<String, Object?>{
+          'device': 'flutter-tester',
+          'vmServiceUri': 'ws://127.0.0.1:${server.port}/s3cr3t=/ws',
+        }),
+      );
+      StateFile.debugHomeOverride = tempDir.path;
+      final output = BufferedOutput();
+      final int exit = await TapirDeviceProfileCommand().handle(
+        _StubContext(input: MapInput(input), output: output),
+      );
+
+      return (exit, output.content);
+    }
+
+    test('sets the size, the ratio and the platform of a preset', () async {
+      final (int exit, String said) = await profile(<String, Object?>{
+        'preset': 'iphone-x',
+      });
+
+      expect(said, contains('375x812 @ 3.0x'));
+      expect(said, contains('iOS'));
+      expect(said, contains('--reset'));
+      expect(exit, 0);
+      expect(viewCalls.single, <String, dynamic>{
+        'width': '375',
+        'height': '812',
+        'dpr': '3.0',
+        'platform': 'iOS',
+      });
+    });
+
+    test('every preset names the platform of its device', () async {
+      final Map<String, Object?> platforms = <String, Object?>{};
+      for (final String name in presetNames) {
+        await profile(<String, Object?>{'preset': name});
+        platforms[name] = viewCalls.single['platform'];
+      }
+
+      expect(platforms, <String, Object?>{
+        'iphone-x': 'iOS',
+        'iphone-13': 'iOS',
+        'iphone-15-pro': 'iOS',
+        'pixel-5': 'android',
+        'pixel-8': 'android',
+        'ipad-pro-12.9': 'iOS',
+        'desktop-1440': 'macOS',
+        'desktop-1920': 'macOS',
+      });
+    });
+
+    test('--reset asks for the boot view', () async {
+      final (int exit, _) = await profile(<String, Object?>{'reset': true});
+
+      expect(exit, 0);
+      expect(viewCalls.single, <String, dynamic>{'reset': 'true'});
+    });
+
+    test('an unknown preset is refused before the app is called', () async {
+      final (int exit, String said) = await profile(<String, Object?>{
+        'preset': 'nokia',
+      });
+
+      expect(exit, 1);
+      expect(said, contains("Unknown preset 'nokia'"));
+      expect(viewCalls, isEmpty);
+    });
   });
 
   // (f) missing cdpPort in state.json exits 1 with hint.

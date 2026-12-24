@@ -57,7 +57,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 Install:
 
 1. The consumer's `main()` calls `TapirPlugin.install()` before `runApp`; a second call only logs: `lib/src/tapir_plugin.dart:TapirPlugin.install`
-2. On macOS it first mutes the process when the environment holds `DOWEL_MUTED=1` (a conditional import keeps `dart:ffi` off the web): `lib/src/utils/process_mute_io.dart:muteProcessIfAsked`. It then mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`
+2. On macOS it first mutes the process when the environment holds `DOWEL_MUTED=1` (a conditional import keeps `dart:ffi` off the web): `lib/src/utils/process_mute_io.dart:muteProcessIfAsked`. It then mints the boot id, forces Semantics on, registers every extension with `boot_id` last, then chains `FlutterError.onError` and `debugPrint` into the capture buffers: `lib/src/extensions/register_tapir_extensions.dart:registerAllTapirExtensions`, `installErrorCapture`, `installLogCapture`. On `flutter-tester` the error capture also takes `PlatformDispatcher.onError`, because an uncaught error ends that process, and the view set before a hot restart is applied again: `lib/src/utils/tester_view_io.dart:restoreTesterView`
 3. `plugin:install tapir` wires `TapirDowelProvider` into the consumer's `lib/app/_plugins.g.dart`, so `dowel mcp:serve` surfaces the `tapir_*` tools: `install.yaml`
 
 A tap (the other pointer and text verbs follow the same path):
@@ -118,13 +118,13 @@ Hot reload:
 
 ## Cross-cutting
 
-- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them.
+- State: `RefRegistry`, the snapshot baseline and the perf session live in statics and module variables, so a hot restart clears them. The view of a `flutter-tester` app is the exception: a temp file carries it over, and every verb that wakes frames waits until it is back (`pendingTesterView`).
 - A success means dispatched, not received: `tap`, the text verbs, `scroll`, `select_option` and `set_checkbox` read the result back into an `effect` block through `utils/effect_report.dart`. A coordinate tap carries no `effect`, a ref tap omits it when the read-back throws, and a text write can report `effect.verified: false` when a formatter rejects the input.
 
 ## Traps
 
 - `ext_modal_router.dart:_settleFrame` carries its own 200 ms `endOfFrame.timeout` instead of calling `awaitFrameOrTimeout`: bounded, but a second copy of the bound.
-- `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`
+- `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`. On `flutter-tester` both verbs call `ext.tapir.view` instead, and the view stays.
 - `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none: `lib/src/extensions/ext_screenshot.dart`
 
-Last reviewed: 2026-11-14 after the 1.0.0 surface freeze (error types, the checkbox gate, the named-symbol barrel).
+Last reviewed: 2026-12-24 after the `flutter-tester` view and the silent start.

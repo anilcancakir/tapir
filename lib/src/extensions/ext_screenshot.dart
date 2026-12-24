@@ -114,7 +114,7 @@ Future<developer.ServiceExtensionResponse> screenshotHandler(
     //    caller pumps once before invoking us.
     final ui.Image img = await target.layer.toImage(
       target.bounds,
-      pixelRatio: 2.0,
+      pixelRatio: target.pixelRatio,
     );
     final int width = img.width;
     final int height = img.height;
@@ -256,14 +256,23 @@ Map<String, dynamic> _resolveViewportGeometry({
   };
 }
 
-/// The two things [screenshotHandler] needs to call
-/// [OffsetLayer.toImage]: the layer to rasterise and the layer-local rect
-/// to rasterise out of it.
+/// Image pixels per logical pixel, on every target: enough to read small
+/// text, whatever the device pixel ratio.
+const double _imageScale = 2.0;
+
+/// What [screenshotHandler] needs to call [OffsetLayer.toImage]: the layer to
+/// rasterise, the layer-local rect to rasterise out of it, and the ratio that
+/// makes the image [_imageScale] pixels per logical pixel.
 class _CaptureTarget {
-  const _CaptureTarget({required this.layer, required this.bounds});
+  const _CaptureTarget({
+    required this.layer,
+    required this.bounds,
+    required this.pixelRatio,
+  });
 
   final OffsetLayer layer;
   final Rect bounds;
+  final double pixelRatio;
 }
 
 /// Parses a `x,y,w,h` logical-px rect string. Returns `null` for any input
@@ -353,7 +362,15 @@ _CaptureTarget _resolveCaptureTarget({
     bounds = MatrixUtils.transformRect(transform, sourceRect);
   }
 
-  return _CaptureTarget(layer: boundaryLayer, bounds: bounds);
+  // 4. The layer of a [RenderView] is in physical pixels already, every other
+  //    boundary's in logical ones.
+  return _CaptureTarget(
+    layer: boundaryLayer,
+    bounds: bounds,
+    pixelRatio: boundaryRO is RenderView
+        ? _imageScale / boundaryRO.configuration.devicePixelRatio
+        : _imageScale,
+  );
 }
 
 /// Walks up from [start] (including [start] itself) and returns the first

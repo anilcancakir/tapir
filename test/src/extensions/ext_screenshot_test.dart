@@ -246,6 +246,56 @@ void main() {
     });
   });
 
+  group('screenshotHandler image size', () {
+    for (final double dpr in <double>[1, 2, 3]) {
+      testWidgets('is 2 pixels per logical pixel at a ratio of $dpr', (
+        WidgetTester tester,
+      ) async {
+        tester.view.devicePixelRatio = dpr;
+        tester.view.physicalSize = const Size(200, 100) * dpr;
+        addTearDown(tester.view.reset);
+        // A box under the view, and one under a boundary of its own.
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: Row(
+              children: <Widget>[
+                SizedBox(key: Key('plain'), width: 40, height: 20),
+                RepaintBoundary(
+                  child: SizedBox(key: Key('bounded'), width: 40, height: 20),
+                ),
+              ],
+            ),
+          ),
+        );
+        Future<List<Object?>> sizeOf([String? key]) async {
+          final Map<String, String> params = <String, String>{'format': 'png'};
+          if (key != null) {
+            final Element element = tester.element(find.byKey(Key(key)));
+            params['ref'] = RefRegistry.register(
+              rect: Rect.zero,
+              element: element,
+              groupId: 'g',
+              isTextField: false,
+            );
+          }
+          final developer.ServiceExtensionResponse? response = await tester
+              .runAsync(
+                () => screenshotHandler('ext.tapir.screenshot', params),
+              );
+          final Map<String, dynamic> decoded =
+              jsonDecode(response!.result!) as Map<String, dynamic>;
+
+          return <Object?>[decoded['width'], decoded['height']];
+        }
+
+        expect(await sizeOf(), <int>[400, 200]);
+        expect(await sizeOf('plain'), <int>[80, 40]);
+        expect(await sizeOf('bounded'), <int>[80, 40]);
+      });
+    }
+  });
+
   group('screenshotHandler — geometry mode', () {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);

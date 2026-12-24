@@ -19,6 +19,7 @@ import 'ext_semantics_hold.dart';
 import 'ext_settle.dart';
 import 'ext_snapshot.dart';
 import 'ext_text_input.dart';
+import 'ext_view.dart';
 import 'ext_wait_find.dart';
 
 /// Aggregator. Called once from TapirPlugin.install().
@@ -68,6 +69,9 @@ import 'ext_wait_find.dart';
 ///   tapir's semantics handle for one timed window of `tapir:perf_run
 ///   --semantics-pass` and re-acquires it after perf_end.
 ///
+/// [registerViewExtension] registers ext.tapir.view, which sizes the view of
+/// an app on the `flutter-tester` device and refuses on every other target.
+///
 /// Last, and it has to stay last: [registerBootExtension], ext.tapir.boot_id,
 /// the id `TapirPlugin.install()` minted for this boot. `tapir:perf_run` waits
 /// for a new one after a hot restart, and reads an answer as every extension
@@ -96,5 +100,6 @@ void registerAllTapirExtensions() {
   registerPerfExtensions();
   registerPerfTraceExtension();
   registerSemanticsHoldExtension();
+  registerViewExtension();
   registerBootExtension();
 }
