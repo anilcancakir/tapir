@@ -1,11 +1,11 @@
 ---
 name: tapir
 description: "Drive, verify and profile a running Flutter app from an agent with tapir."
-version: 1.1.1
+version: 1.2.0
 when_to_use: "Use when driving, checking or profiling a running Flutter UI through tapir_* tools or tapir:* commands; app lifecycle and MCP wiring are dowel's, widget tests are flutter_test."
 ---
 
-<!-- tapir v1.1.1 | Skill updated: 2026-12-07 -->
+<!-- tapir v1.2.0 | Skill updated: 2026-12-24 -->
 
 # tapir
 

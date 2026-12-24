@@ -59,7 +59,7 @@ Alternatively, add it manually to `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  tapir: ^1.1.1
+  tapir: ^1.2.0
 ```
 
 Then fetch dependencies:
