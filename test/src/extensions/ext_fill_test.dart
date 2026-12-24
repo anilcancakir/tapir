@@ -520,6 +520,44 @@ void main() {
     );
   });
 
+  testWidgets('tapirFillHandler fills a keyed field inside a tappable tile', (
+    WidgetTester tester,
+  ) async {
+    RefRegistry.resetForTesting();
+    addTearDown(RefRegistry.resetForTesting);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final TextEditingController name = TextEditingController(text: 'old');
+    addTearDown(name.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListTile(
+            onTap: () {},
+            title: TextField(
+              key: const ValueKey<String>('name'),
+              controller: name,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final response = await _drive(
+      tester,
+      tapirFillHandler(
+        'ext.tapir.fill',
+        _quietParams(
+          RefRegistry.registerQuery(const TapirQuery(keyValue: 'name')),
+          'new',
+        ),
+      ),
+    );
+
+    expect(response.errorDetail, isNull);
+    expect(name.text, 'new');
+    semantics.dispose();
+  });
+
   group('tapirFillHandler, refused, leaves the field as it was:', () {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);

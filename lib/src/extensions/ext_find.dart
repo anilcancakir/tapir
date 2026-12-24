@@ -401,10 +401,17 @@ RefEntry resolveSelector(String ref) {
 
 /// One widget a selector matched.
 final class _Match {
-  _Match({required this.entry, required this.interactive});
+  _Match({
+    required this.entry,
+    required this.interactive,
+    required this.covered,
+  });
 
   final RefEntry entry;
   final bool interactive;
+
+  /// Whether a modal barrier in front took the semantics node away.
+  final bool covered;
 
   /// `"<name>" at <left>,<top> <width>x<height>`, on one line. The widget
   /// type stands in for a missing name.
@@ -449,6 +456,7 @@ List<_Match> _matchesByKey(String value) {
       _Match(
         entry: _withNode(bare, node),
         interactive: role != null && _isControl(role),
+        covered: role != null && !role.attached,
       ),
     );
     return false;
@@ -481,7 +489,11 @@ List<_Match> _matchesByText(String value) {
       final RefEntry? entry = _entryFromElement(owners[render]!);
       if (entry != null) {
         nodes.add(
-          _Match(entry: _withNode(entry, node), interactive: _isControl(node)),
+          _Match(
+            entry: _withNode(entry, node),
+            interactive: _isControl(node),
+            covered: !node.attached,
+          ),
         );
       }
     }
@@ -490,18 +502,18 @@ List<_Match> _matchesByText(String value) {
     return true;
   });
 
-  // 2. A modal barrier detaches the nodes of the page under it. They only
-  //    count when nothing in front of the barrier reads the same.
-  final List<_Match> attached = nodes
-      .where((_Match m) => m.entry.node!.attached)
-      .toList();
-  final List<_Match> live = attached.isEmpty ? nodes : attached;
+  // 2. The page under a modal barrier only counts when nothing in front of the
+  //    barrier reads the same.
   final List<_Match> byText = _matchesFromTexts(texts, owners);
+  if (nodes.followedBy(byText).any((_Match m) => !m.covered)) {
+    nodes.removeWhere((_Match m) => m.covered);
+    byText.removeWhere((_Match m) => m.covered);
+  }
 
   // 3. The first group with a match decides.
   for (final bool interactive in <bool>[true, false]) {
     final List<_Match> exact = _innermost(
-      live.where((_Match m) => m.interactive == interactive).toList(),
+      nodes.where((_Match m) => m.interactive == interactive).toList(),
     );
     if (exact.isNotEmpty) return exact;
 
@@ -545,6 +557,7 @@ List<_Match> _matchesFromTexts(
       _Match(
         entry: standsForControl ? _withNode(entry, node) : entry,
         interactive: interactive,
+        covered: node != null && !node.attached,
       ),
     );
   }
