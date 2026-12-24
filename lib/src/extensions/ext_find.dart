@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/semantics_name.dart';
 import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
@@ -135,9 +136,10 @@ Future<developer.ServiceExtensionResponse> extTapirFindHandler(
 /// 1. When [TapirQuery.keyValue] is set, walks the Element tree and matches
 ///    any widget whose `key` stringifies to the supplied value.
 /// 2. When [TapirQuery.semanticsLabel] is set, walks the Semantics tree and
-///    matches the first node whose label is `==` to the supplied value.
+///    matches the first node whose name ([ownSemanticsName]: its label, or
+///    its tooltip when it has none) is `==` to the supplied value.
 /// 3. When [TapirQuery.text] is set, prefers a Semantics node with that
-///    label (matches accessibility-labelled buttons / text fields) and
+///    name (matches accessibility-named buttons / text fields) and
 ///    falls back to a [Text] widget whose `data` matches exactly.
 ///
 /// When multiple predicates are set they all must match the same node /
@@ -352,7 +354,8 @@ bool _isKeptAlive(Element child) {
 /// Mints no token: the entry is for the verb that asked, which keeps it for
 /// the whole call. The action can change the label the selector matched.
 ///
-/// `text=` compares the exact semantics label and the exact [Text.data];
+/// `text=` compares the exact semantics name (label, or tooltip without one)
+/// and the exact [Text.data];
 /// `key=` compares a [Key] as `ext.tapir.find` does. An interactive match wins
 /// over plain ones, so a title never hides the button that repeats it.
 ///
@@ -403,13 +406,14 @@ final class _Match {
   final RefEntry entry;
   final bool interactive;
 
-  /// `"<label>" at <left>,<top> <width>x<height>`, on one line. The widget
-  /// type stands in for a missing label.
+  /// `"<name>" at <left>,<top> <width>x<height>`, on one line. The widget
+  /// type stands in for a missing name.
   String describe() {
     final Widget widget = entry.element.widget;
-    final String own =
-        entry.node?.getSemanticsData().label ??
-        (widget is Text ? widget.data ?? '' : '');
+    final SemanticsNode? node = entry.node;
+    final String own = node != null
+        ? mergedSemanticsName(node.getSemanticsData())
+        : (widget is Text ? widget.data ?? '' : '');
     final String label = own.isEmpty
         ? '${widget.runtimeType}'
         : '"${own.length > 60 ? '${own.substring(0, 60)}...' : own}"'
@@ -452,9 +456,9 @@ List<_Match> _matchesByKey(String value) {
   return matches;
 }
 
-/// The matches for the label [value], from the first of these that has any:
-/// controls labelled exactly so, controls that show it as one of their texts,
-/// plain nodes labelled so, plain texts.
+/// The matches for the name [value], from the first of these that has any:
+/// controls named exactly so, controls that show it as one of their texts,
+/// plain nodes named so, plain texts.
 ///
 /// The groups are alternatives and are never added up, because a labelled
 /// button and the [Text] inside it are one widget. A control can only be found
@@ -473,7 +477,7 @@ List<_Match> _matchesByText(String value) {
     final RenderObject? render = element.renderObject;
     if (render != null) owners.putIfAbsent(render, () => element);
     final SemanticsNode? node = render?.debugSemantics;
-    if (node != null && node.label == value && labelled.add(node)) {
+    if (node != null && ownSemanticsName(node) == value && labelled.add(node)) {
       final RefEntry? entry = _entryFromElement(owners[render]!);
       if (entry != null) {
         nodes.add(
@@ -713,8 +717,8 @@ Element? _findElementByTextContains(String needle, {Element? from}) {
   return found;
 }
 
-/// Substring variant of [_findSemanticsNodeByLabel] — matches the first
-/// node whose [SemanticsNode.label] contains [needle] as a substring.
+/// Substring variant of [_findSemanticsNodeByLabelWithCount] — matches the
+/// first node whose [ownSemanticsName] contains [needle] as a substring.
 SemanticsNode? _findSemanticsNodeByLabelContains(
   String needle, {
   SemanticsNode? from,
@@ -723,7 +727,7 @@ SemanticsNode? _findSemanticsNodeByLabelContains(
 
   void visit(SemanticsNode node) {
     if (found != null) return;
-    if (node.label.contains(needle)) {
+    if (ownSemanticsName(node).contains(needle)) {
       found = node;
       return;
     }
@@ -751,8 +755,8 @@ SemanticsNode? _findSemanticsNodeByLabelContains(
   return found;
 }
 
-/// Walks the live Semantics tree and counts ALL nodes whose [label] equals
-/// [needle], returning the first match alongside the total count.
+/// Walks the live Semantics tree and counts ALL nodes whose [ownSemanticsName]
+/// equals [needle], returning the first match alongside the total count.
 ///
 /// Production-bound widget trees expose their semantics owner via
 /// `RendererBinding.instance.rootPipelineOwner.semanticsOwner`. The Flutter
@@ -773,7 +777,7 @@ SemanticsNode? _findSemanticsNodeByLabelContains(
   int count = 0;
 
   void visit(SemanticsNode node) {
-    if (node.label == needle) {
+    if (ownSemanticsName(node) == needle) {
       if (count == index) indexed = node;
       count += 1;
       firstMatch ??= node;

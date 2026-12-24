@@ -83,6 +83,46 @@ void main() {
       );
     });
 
+    test('a state marker keeps the line keyed by its ref', () {
+      final String previous = _snap(<String>[
+        '- checkbox "" [ref=e1] [unchecked]',
+        '- button "" [ref=e2] [off] [focused] [offscreen]',
+      ]);
+      final String current = _snap(<String>[
+        '- checkbox "" [ref=e1] [unchecked] [occluded]',
+        '- button "" [ref=e2] [off] [focused]',
+      ]);
+
+      expect(
+        diffSnapshots(previous, current),
+        equals('(0 of 2 lines changed)'),
+      );
+    });
+
+    test('a flipped state is a change of that line', () {
+      for (final (String, String) pair in <(String, String)>[
+        ('unchecked', 'checked'),
+        ('checked', 'mixed'),
+        ('off', 'on'),
+      ]) {
+        final String previous = _snap(<String>[
+          '- button "" [ref=e2] [${pair.$1}] [offscreen]',
+        ]);
+        final String current = _snap(<String>[
+          '- button "" [ref=e2] [${pair.$2}]',
+        ]);
+
+        expect(
+          diffSnapshots(previous, current),
+          equals(
+            '- - button "" [ref=e2] [${pair.$1}] [offscreen]\n'
+            '+ - button "" [ref=e2] [${pair.$2}]\n'
+            '(2 of 1 lines changed)',
+          ),
+        );
+      }
+    });
+
     test('a focus move shows as a change on both refs', () {
       final String previous = _snap(<String>[
         '- textbox "Email" [ref=e1] [focused]',

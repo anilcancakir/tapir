@@ -10,6 +10,7 @@ import 'package:wind_kit_diagnostics_contracts/wind_kit_diagnostics_contracts.da
 import '../tapir_plugin.dart';
 import '../tapir_snapshot_enricher.dart';
 import '../ref_registry.dart';
+import '../utils/semantics_name.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
@@ -93,6 +94,10 @@ void registerObserveExtensions() {
 ///   ([_kDefaultEnricherKeys]); `'full'` projects every enricher field;
 ///   `'false'` projects no enricher fields.
 ///
+/// `label` is the node's label, or its tooltip when it has none. A checked or
+/// toggled control also carries `state`: `checked`, `unchecked`, `mixed`,
+/// `on` or `off`; the key is absent otherwise.
+///
 /// `inViewport` is false when the bounds lie outside the view; `occluded` is
 /// true when a hit test at the bounds' centre reaches a widget painted above
 /// the candidate instead of the candidate itself.
@@ -139,12 +144,12 @@ Future<developer.ServiceExtensionResponse> extTapirObserveHandler(
           _buildElementByRenderObject();
       final List<Map<String, dynamic>> candidates = <Map<String, dynamic>>[];
 
-      // How many nodes carrying each label the walk has passed so far, which
-      // is the [TapirQuery.matchIndex] the next one gets.
+      // How many nodes carrying each name ([ownSemanticsName]) the walk has
+      // passed so far, which is the [TapirQuery.matchIndex] the next one gets.
       //
       // Counted BEFORE the role filter and before the interactive check, and
       // that placement is the whole reason it is correct. The resolver counts
-      // every node whose label matches, so a counter that skipped the nodes
+      // every node whose name matches, so a counter that skipped the nodes
       // observe declines to emit would hand out indices into a shorter list
       // and every one past the first skip would name the wrong node. It is
       // also why the two interactivity predicates being different
@@ -155,54 +160,57 @@ Future<developer.ServiceExtensionResponse> extTapirObserveHandler(
       // ever stop the walk or drop an entry, and an index already handed out
       // stays valid.
       //
-      // **Keyed on `node.label` and NOT on `data.label`, which are different
-      // strings.** `SemanticsNode.label` is the node's own, while
-      // `getSemanticsData()` concatenates every merged descendant's label when
-      // `mergeAllDescendantsIntoThisNode` is set (`semantics.dart:3801-3804`),
-      // and `ext_find.dart`'s resolver counts `node.label`. So a `MergeSemantics`
-      // whose own label is empty and whose descendant supplies `Favourite`
-      // REPORTS `Favourite` while the resolver never counts it there: filing it
+      // **Keyed on the node's OWN strings and NOT on `data`'s, which are
+      // different.** `SemanticsNode.label` and `.tooltip` are the node's own,
+      // while `getSemanticsData()` concatenates every merged descendant's label
+      // (and takes the first tooltip) when `mergeAllDescendantsIntoThisNode` is
+      // set, and `ext_find.dart`'s resolver counts the own name. So a
+      // `MergeSemantics` whose own label is empty and whose descendant supplies
+      // `Favourite` REPORTS `Favourite` while the resolver never counts it
+      // there: filing it
       // under the data label put three nodes in a bucket the resolver saw two
       // in, which handed the last button an index nothing could reach and the
       // one before it an index that landed on its neighbour.
       //
-      // Labels only. A candidate with no label of its own falls back to a
+      // Names only. A candidate with no name of its own falls back to a
       // `text` predicate carrying its VALUE, and the resolver's text leg
-      // searches labels first and then the Element tree: a node with an empty
-      // label is unreachable through the label walk by construction, so an
+      // searches names first and then the Element tree: a node with an empty
+      // name is unreachable through the name walk by construction, so an
       // index into it would name nothing. Those candidates keep the unindexed
       // behaviour they have always had.
-      final Map<String, int> seenByLabel = <String, int>{};
+      final Map<String, int> seenByName = <String, int>{};
 
       void visitNode(SemanticsNode node) {
         if (candidates.length >= limit) return;
         final SemanticsData data = node.getSemanticsData();
-        final String ownLabel = node.label;
-        final int? ownIndex = ownLabel.isEmpty
+        final String ownName = ownSemanticsName(node);
+        final int? ownIndex = ownName.isEmpty
             ? null
-            : seenByLabel.update(
-                ownLabel,
+            : seenByName.update(
+                ownName,
                 (int seen) => seen + 1,
                 ifAbsent: () => 0,
               );
         // An index is only handed over when the predicate that will be
         // searched IS the key it was counted under. A merging container's
         // predicate comes from the merged data and its count from its own
-        // label, and where those disagree there is no honest index to give:
+        // name, and where those disagree there is no honest index to give:
         // it keeps the first-match behaviour it has always had, which for a
-        // node whose own label is empty means it does not resolve, exactly as
+        // node whose own name is empty means it does not resolve, exactly as
         // before.
         //
         // **Untested, because the shape it guards could not be constructed
         // through public widgets.** Both `MergeSemantics` forms were measured:
         // without `explicitChildNodes` the merge happens at config time and
         // the two labels agree, and with it the boundary node carries no label
-        // of its own, so `ownLabel` is empty and the branch is already taken
+        // of its own, so `ownName` is empty and the branch is already taken
         // by the emptiness test above. This is the invariant written as code
         // rather than a guard against an observed failure, and it is one
         // comparison: the index means nothing unless the counted key and the
         // searched key are the same string.
-        final int? matchIndex = data.label == ownLabel ? ownIndex : null;
+        final int? matchIndex = mergedSemanticsName(data) == ownName
+            ? ownIndex
+            : null;
         final String? role = _roleFor(data);
         // A node absorbed by a `MergeSemantics` boundary is never sent to the
         // platform: the boundary already carries its label, flags and actions,
@@ -300,7 +308,7 @@ Map<String, dynamic>? _buildCandidate({
           HitVerdict.covered;
 
   // Mint a q-ref by deriving the most stable predicate available from the
-  // semantics data. Prefer the semantics label (covers buttons + labelled
+  // semantics data. Prefer the semantics name (covers buttons + labelled
   // inputs); fall back to text-data via the same field; if neither is
   // available, the predicate carries an empty text — the action handler will
   // then surface a stale-handle error when it re-walks, which is the correct
@@ -313,18 +321,21 @@ Map<String, dynamic>? _buildCandidate({
   // candidate sharing a label re-resolves to the first and the one-candidate-
   // per-node contract above is false: an agent acting on the third row of a
   // list moves the first, and both calls report success.
+  final String name = mergedSemanticsName(data);
   final TapirQuery query = TapirQuery(
-    semanticsLabel: data.label.isNotEmpty ? data.label : null,
-    text: data.label.isEmpty && data.value.isNotEmpty ? data.value : null,
+    semanticsLabel: name.isNotEmpty ? name : null,
+    text: name.isEmpty && data.value.isNotEmpty ? data.value : null,
     matchIndex: matchIndex,
   );
   final String ref = RefRegistry.registerQuery(query);
+  final String? state = semanticsState(data);
 
   final Map<String, dynamic> candidate = <String, dynamic>{
     'ref': ref,
     'role': role,
-    'label': data.label,
+    'label': name,
     'value': data.value.isEmpty ? null : data.value,
+    'state': ?state,
     'bounds': <String, dynamic>{
       'x': rect.left,
       'y': rect.top,

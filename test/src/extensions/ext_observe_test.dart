@@ -1237,6 +1237,94 @@ void main() {
     });
   });
 
+  group('extTapirObserveHandler — tooltip names and control state', () {
+    setUp(() {
+      RefRegistry.resetForTesting();
+      TapirPlugin.enrichers.clear();
+    });
+
+    tearDown(() {
+      RefRegistry.resetForTesting();
+      TapirPlugin.enrichers.clear();
+    });
+
+    Future<List<Map<String, dynamic>>> observe() async {
+      final response = await extTapirObserveHandler(
+        'ext.tapir.observe',
+        <String, String>{},
+      );
+      return ((jsonDecode(response.result!)
+                  as Map<String, dynamic>)['candidates']
+              as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+    }
+
+    testWidgets('each icon button reports its tooltip and re-resolves to it', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                for (int i = 0; i < 3; i++)
+                  IconButton(
+                    tooltip: 'Add one Cake',
+                    onPressed: () {},
+                    icon: const Icon(Icons.add),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final List<Map<String, dynamic>> candidates = await observe();
+
+      expect(candidates.map((c) => c['label']), everyElement('Add one Cake'));
+      expect(
+        <double>[
+          for (final Map<String, dynamic> c in candidates)
+            resolveQuery(RefRegistry.lookupQuery(c['ref'] as String)!)!
+                .rect
+                .top,
+        ],
+        <double>[
+          for (final Map<String, dynamic> c in candidates)
+            (c['bounds'] as Map<String, dynamic>)['y'] as double,
+        ],
+      );
+      expect(candidates, hasLength(3));
+    });
+
+    testWidgets('only controls with a flag carry a state key', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: <Widget>[
+                Switch(value: true, onChanged: (_) {}),
+                Checkbox(value: false, onChanged: (_) {}),
+                ElevatedButton(onPressed: () {}, child: const Text('Go')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final List<Map<String, dynamic>> candidates = await observe();
+
+      expect(candidates.map((c) => c['state']), <String?>[
+        'on',
+        'unchecked',
+        null,
+      ]);
+      expect(candidates.last.containsKey('state'), isFalse);
+    });
+  });
+
   group('extTapirObserveHandler — MCP descriptor constants', () {
     test('tapir_observe MCP descriptor name is "tapir_observe"', () {
       expect(kTapirObserveMcpName, equals('tapir_observe'));

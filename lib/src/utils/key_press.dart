@@ -4,6 +4,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'semantics_name.dart';
+
 /// A modifier key [deliverKeyPress] can hold across a press, as its left-hand
 /// key: the logical and physical halves pair, because the keyboard state
 /// releases a key by its physical half.
@@ -102,8 +104,9 @@ String focusNodeLabel(FocusNode node) {
       '${context?.widget.runtimeType ?? node.runtimeType}';
 }
 
-/// The label of the semantics node [renderObject] contributes to, climbing
-/// to the node a merge folds it into; null when it has none.
+/// The name ([mergedSemanticsName]) of the semantics node [renderObject]
+/// contributes to, climbing to the node a merge folds it into; null when it
+/// has none.
 String? semanticsLabelFor(RenderObject renderObject) {
   RenderObject? current = renderObject;
   while (current != null) {
@@ -112,7 +115,7 @@ String? semanticsLabelFor(RenderObject renderObject) {
       while (node!.isMergedIntoParent && node.parent != null) {
         node = node.parent;
       }
-      final String label = node.getSemanticsData().label;
+      final String label = mergedSemanticsName(node.getSemanticsData());
 
       return label.isEmpty ? null : label;
     }

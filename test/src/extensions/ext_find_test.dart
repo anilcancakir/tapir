@@ -1274,6 +1274,153 @@ void main() {
     );
   });
 
+  group('tooltip names', () {
+    setUp(RefRegistry.resetForTesting);
+    tearDown(RefRegistry.resetForTesting);
+
+    Widget iconButton(String tooltip, {String? iconLabel}) => IconButton(
+      tooltip: tooltip,
+      onPressed: () {},
+      icon: Icon(Icons.add, semanticLabel: iconLabel),
+    );
+
+    Widget screen(List<Widget> children) => MaterialApp(
+      home: Scaffold(body: Column(children: children)),
+    );
+
+    testWidgets('semanticsLabel, text and contains find an icon button', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(screen(<Widget>[iconButton('Add one Cake')]));
+      final Rect button = tester.getRect(find.byType(IconButton));
+
+      for (final TapirQuery query in const <TapirQuery>[
+        TapirQuery(semanticsLabel: 'Add one Cake'),
+        TapirQuery(text: 'Add one Cake'),
+        TapirQuery(containsText: 'one Cake'),
+      ]) {
+        expect(resolveQuery(query)?.rect, button);
+      }
+    });
+
+    testWidgets('a text= selector names an icon button by its tooltip', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(screen(<Widget>[iconButton('Add one Cake')]));
+
+      expect(
+        resolveRefForAction('text=Add one Cake')!.rect,
+        tester.getRect(find.byType(IconButton)),
+      );
+    });
+
+    testWidgets('a match index counts namesake icon buttons', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        screen(<Widget>[
+          iconButton('Add one Cake'),
+          iconButton('Add one Cake'),
+          iconButton('Add one Cake'),
+        ]),
+      );
+
+      final (RefEntry? entry, int count, _) = resolveQueryWithCount(
+        const TapirQuery(semanticsLabel: 'Add one Cake', matchIndex: 2),
+      );
+
+      expect(count, 3);
+      expect(entry!.rect, tester.getRect(find.byType(IconButton).at(2)));
+    });
+
+    testWidgets('a tooltip behind a label is not matched', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        screen(<Widget>[iconButton('Add one Cake', iconLabel: 'Plus')]),
+      );
+
+      expect(
+        resolveQuery(const TapirQuery(semanticsLabel: 'Add one Cake')),
+        isNull,
+      );
+      expect(resolveQuery(const TapirQuery(containsText: 'one Cake')), isNull);
+      expect(
+        () => resolveRefForAction('text=Add one Cake'),
+        throwsA(isA<TapirNoMatchException>()),
+      );
+    });
+
+    testWidgets('a tooltip the merged label hides is not matched', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        screen(<Widget>[
+          MergeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Semantics(
+                  container: true,
+                  tooltip: 'Hidden hint',
+                  child: const SizedBox(width: 40, height: 40),
+                ),
+                Semantics(
+                  container: true,
+                  label: 'Shown',
+                  child: const SizedBox(width: 40, height: 40),
+                ),
+              ],
+            ),
+          ),
+        ]),
+      );
+
+      expect(
+        resolveQuery(const TapirQuery(semanticsLabel: 'Hidden hint')),
+        isNull,
+      );
+    });
+
+    testWidgets('a near miss suggests the tooltip name', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(screen(<Widget>[iconButton('Add one Cake')]));
+
+      try {
+        resolveRefForAction('text=Add one Cak');
+        fail('resolved');
+      } on TapirNoMatchException catch (e) {
+        expect(
+          TapirErrorEnvelope.fromTarget(e).suggestions,
+          contains('Add one Cake'),
+        );
+      }
+    });
+
+    testWidgets('an ambiguous text= lists the tooltip names', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        screen(<Widget>[
+          iconButton('Add one Cake'),
+          iconButton('Add one Cake'),
+        ]),
+      );
+
+      expect(
+        () => resolveRefForAction('text=Add one Cake'),
+        throwsA(
+          isA<TapirAmbiguousTargetException>().having(
+            (TapirAmbiguousTargetException e) => e.message,
+            'message',
+            contains('"Add one Cake" at '),
+          ),
+        ),
+      );
+    });
+  });
+
   group('visitActiveElements', () {
     /// The [Text.data] of every text the walk visits, in order.
     List<String> visitedTexts() {

@@ -145,6 +145,7 @@ int _semanticsSubtreeHash(SemanticsNode? node) {
       data.value,
       data.flagsCollection.isEnabled,
       data.flagsCollection.isChecked,
+      data.flagsCollection.isToggled,
     );
     current.visitChildren((SemanticsNode child) {
       visit(child);

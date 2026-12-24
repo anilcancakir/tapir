@@ -2071,6 +2071,54 @@ void main() {
       expect(effect['changed'], isTrue);
     });
 
+    testWidgets('(d) reports changed:true when a tap flips a switch', (
+      WidgetTester tester,
+    ) async {
+      bool on = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: StatefulBuilder(
+                builder: (BuildContext context, StateSetter setState) {
+                  return Switch(
+                    value: on,
+                    onChanged: (bool value) => setState(() => on = value),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Element target = tester.element(find.byType(Switch));
+      final RenderBox box = target.renderObject! as RenderBox;
+      final String ref = RefRegistry.register(
+        rect: box.localToGlobal(Offset.zero) & box.size,
+        element: target,
+        groupId: 'g',
+        isTextField: false,
+        node: tester.getSemantics(find.byType(Switch)),
+      );
+
+      final future = tapirTapHandler('ext.tapir.tap', <String, String>{
+        'ref': ref,
+        'includeSnapshot': 'false',
+        'checkStable': 'false',
+        'checkReceivesEvents': 'false',
+      });
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.pump();
+      final response = await future;
+
+      expect(on, isTrue);
+      final Map<String, dynamic> decoded =
+          jsonDecode(response.result!) as Map<String, dynamic>;
+      expect(decoded['effect'], containsPair('changed', isTrue));
+    });
+
     // -------------------------------------------------------------------------
     // (d) effect.changed is false when nothing changes (inert button).
     // -------------------------------------------------------------------------

@@ -14,6 +14,7 @@ import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
 import '../utils/key_press.dart';
+import '../utils/semantics_name.dart';
 import '../utils/snapshot_diff.dart';
 import '../utils/tap_owner.dart';
 import '../utils/viewport_visibility.dart';
@@ -34,11 +35,16 @@ import '../utils/viewport_visibility.dart';
 /// (registered by `Wind.installDebugResolver()`) and are emitted as a
 /// `wind:` sub-block above the enricher loop.
 ///
+/// A node with no label of its own is named by its tooltip, and a checked or
+/// toggled control shows its state right after the ref: ` [checked]`,
+/// ` [unchecked]` or ` [mixed]`, and ` [on]` or ` [off]`.
+///
 /// ## YAML shape
 ///
 /// ```yaml
 /// - text "Hello"
 /// - button "Click" [ref=e1]
+/// - checkbox "Remember me" [ref=e3] [checked]
 /// - textbox "Email" [ref=e2]
 ///     magicFormField: email
 ///     wind:
@@ -57,9 +63,10 @@ import '../utils/viewport_visibility.dart';
 ///
 /// A ref-bearing line outside the viewport ends with ` [offscreen]`, and one
 /// whose centre another widget covers ends with ` [occluded]`; a healthy
-/// screen carries neither. ` [focused]`, before either, marks the ref that
-/// holds primary focus. While the app is inactive and Flutter has parked
-/// focus, no ref does, and the text starts with one line naming the node:
+/// screen carries neither. ` [focused]`, after any state marker and before
+/// either, marks the ref that holds primary focus. While the app is inactive
+/// and Flutter has parked focus, no ref does, and the text starts with one
+/// line naming the node:
 /// `# parked focus: "Email" (a key press gives it back)`. A `within` or `grep`
 /// walk answers about part of the screen and leaves that line out.
 ///
@@ -145,7 +152,7 @@ Future<Map<String, dynamic>> tapirSnapBuild({
   try {
     final Map<RenderObject, Element> elementByRenderObject =
         _buildElementByRenderObject();
-    final Map<String, List<SemanticsNode>> nodesByLabel = _nodesByOwnLabel();
+    final Map<String, List<SemanticsNode>> nodesByName = _nodesByOwnName();
 
     // Walk rootPipelineOwner AND descend into every child pipeline owner.
     // The Flutter test harness, Flutter web, and modern engine configs
@@ -165,7 +172,7 @@ Future<Map<String, dynamic>> tapirSnapBuild({
         buffer: buffer,
         groupId: groupId,
         elementByRenderObject: elementByRenderObject,
-        nodesByLabel: nodesByLabel,
+        nodesByName: nodesByName,
         includeEnrichers: includeEnrichers,
         filter: filter,
       );
@@ -180,7 +187,7 @@ Future<Map<String, dynamic>> tapirSnapBuild({
             buffer: buffer,
             groupId: groupId,
             elementByRenderObject: elementByRenderObject,
-            nodesByLabel: nodesByLabel,
+            nodesByName: nodesByName,
             includeEnrichers: includeEnrichers,
             filter: filter,
           );
@@ -330,7 +337,7 @@ final class _SnapFilter {
   /// image, anything with a tap action). Plain `- text` lines are dropped.
   final bool interactiveOnly;
 
-  /// Emit only nodes whose own label or value matches, plus every ancestor
+  /// Emit only nodes whose name or value matches, plus every ancestor
   /// on the path to one. Ancestors are kept because they carry the refs an
   /// agent acts on: a matching `- text` line has none of its own.
   final RegExp? grep;
@@ -355,9 +362,12 @@ final class _SnapFilter {
 /// True when [node] or any node beneath it matches [pattern].
 bool _subtreeMatches(SemanticsNode node, RegExp pattern) {
   final SemanticsData data = node.getSemanticsData();
-  if (pattern.hasMatch(data.label) || pattern.hasMatch(data.value)) {
-    return true;
-  }
+  // A merged node is never printed, and a tooltip of its own shows only when
+  // its boundary does, which is matched on the boundary itself.
+  final String name = node.isMergedIntoParent
+      ? data.label
+      : mergedSemanticsName(data);
+  if (pattern.hasMatch(name) || pattern.hasMatch(data.value)) return true;
   bool found = false;
   node.visitChildren((SemanticsNode child) {
     if (found) return false;
@@ -422,22 +432,23 @@ Map<RenderObject, Element> _buildElementByRenderObject() {
   return index;
 }
 
-/// Every labelled node in the live tree, grouped by its own label in the walk
+/// Every named node in the live tree, grouped by [ownSemanticsName] in the walk
 /// order `resolveQuery` counts in (each pipeline owner's root, then its child
 /// owners).
 ///
 /// A full walk of its own rather than counts gathered while emitting: `within`
 /// and `depth` cut the emit walk short, and an index or count taken from a cut
 /// walk would disagree with the resolver's, which always counts the whole
-/// tree. Keyed on [SemanticsNode.label], the string the resolver compares,
-/// for the reason `ext_observe.dart` gives at its `seenByLabel` counter.
-Map<String, List<SemanticsNode>> _nodesByOwnLabel() {
-  final Map<String, List<SemanticsNode>> byLabel =
+/// tree. Keyed on the own name, the string the resolver compares, for the
+/// reason `ext_observe.dart` gives at its `seenByName` counter.
+Map<String, List<SemanticsNode>> _nodesByOwnName() {
+  final Map<String, List<SemanticsNode>> byName =
       <String, List<SemanticsNode>>{};
 
   void visit(SemanticsNode node) {
-    if (node.label.isNotEmpty) {
-      byLabel.putIfAbsent(node.label, () => <SemanticsNode>[]).add(node);
+    final String name = ownSemanticsName(node);
+    if (name.isNotEmpty) {
+      byName.putIfAbsent(name, () => <SemanticsNode>[]).add(node);
     }
     node.visitChildren((SemanticsNode child) {
       visit(child);
@@ -452,14 +463,14 @@ Map<String, List<SemanticsNode>> _nodesByOwnLabel() {
   }
 
   visitOwner(RendererBinding.instance.rootPipelineOwner);
-  return byLabel;
+  return byName;
 }
 
 /// How [node]'s ref re-finds it after a rebuild, or `null` when it cannot.
 ///
-/// A node with no label of its own is unreachable through the resolver's
-/// label walk, so it gets no binding. Neither does one whose reported label
-/// differs from its own (a merging boundary): the index was counted under one
+/// A node with no name of its own is unreachable through the resolver's name
+/// walk, so it gets no binding. Neither does one whose reported name differs
+/// from its own (a merging boundary): the index was counted under one
 /// string and would be searched under another, the mismatch `ext_observe.dart`
 /// refuses to index for the same reason.
 ///
@@ -468,21 +479,21 @@ Map<String, List<SemanticsNode>> _nodesByOwnLabel() {
 RefBinding? _bindingFor(
   SemanticsNode node,
   SemanticsData data,
-  Map<String, List<SemanticsNode>> nodesByLabel,
+  Map<String, List<SemanticsNode>> nodesByName,
   Element element,
 ) {
-  final String label = node.label;
-  if (label.isEmpty || data.label != label) return null;
+  final String name = ownSemanticsName(node);
+  if (name.isEmpty || mergedSemanticsName(data) != name) return null;
   // A node under a pipeline owner the root walk does not reach has no index
   // the resolver could reproduce.
   final List<SemanticsNode> namesakes =
-      nodesByLabel[label] ?? const <SemanticsNode>[];
+      nodesByName[name] ?? const <SemanticsNode>[];
   final int index = namesakes.indexOf(node);
   if (index < 0) return null;
 
   final Route<dynamic>? route = ModalRoute.of(element);
   return RefBinding(
-    query: TapirQuery(semanticsLabel: label, matchIndex: index),
+    query: TapirQuery(semanticsLabel: name, matchIndex: index),
     matchCount: namesakes.length,
     route: route == null ? null : WeakReference<Route<dynamic>>(route),
   );
@@ -495,7 +506,7 @@ void _emitNode({
   required StringBuffer buffer,
   required String groupId,
   required Map<RenderObject, Element> elementByRenderObject,
-  required Map<String, List<SemanticsNode>> nodesByLabel,
+  required Map<String, List<SemanticsNode>> nodesByName,
   required bool includeEnrichers,
   _SnapFilter filter = const _SnapFilter(interactiveOnly: false, grep: null),
   RenderObject? enclosingTextboxRenderObject,
@@ -516,7 +527,7 @@ void _emitNode({
         buffer: buffer,
         groupId: groupId,
         elementByRenderObject: elementByRenderObject,
-        nodesByLabel: nodesByLabel,
+        nodesByName: nodesByName,
         includeEnrichers: includeEnrichers,
         filter: filter,
         enclosingTextboxRenderObject: enclosingTextboxRenderObject,
@@ -527,7 +538,7 @@ void _emitNode({
   }
 
   final SemanticsData data = node.getSemanticsData();
-  final String label = data.label;
+  final String name = mergedSemanticsName(data);
   final String value = data.value;
   final String? role = _roleFor(data);
   final bool interactive = _isInteractive(data);
@@ -570,7 +581,7 @@ void _emitNode({
           buffer: buffer,
           groupId: groupId,
           elementByRenderObject: elementByRenderObject,
-          nodesByLabel: nodesByLabel,
+          nodesByName: nodesByName,
           includeEnrichers: includeEnrichers,
           filter: filter,
           enclosingTextboxRenderObject: enclosingTextboxRenderObject,
@@ -590,13 +601,15 @@ void _emitNode({
         node: node,
         renderObject: renderObject,
       );
-      RefRegistry.bind(token, _bindingFor(node, data, nodesByLabel, element));
+      RefRegistry.bind(token, _bindingFor(node, data, nodesByName, element));
 
-      buffer.write('${_indent(depth)}- $role "${_escape(label)}"');
+      buffer.write('${_indent(depth)}- $role "${_escape(name)}"');
       if (value.isNotEmpty) {
         buffer.write(': "${_escape(value)}"');
       }
       buffer.write(' [ref=$token]');
+      final String? state = semanticsState(data);
+      if (state != null) buffer.write(' [$state]');
       if (_holdsFocus(node, data)) buffer.write(' [focused]');
       buffer.writeln(_visibilityMarker(renderObject, rect));
 
@@ -676,10 +689,10 @@ void _emitNode({
 
       childDepth = depth + 1;
     }
-  } else if ((label.isNotEmpty || value.isNotEmpty) &&
+  } else if ((name.isNotEmpty || value.isNotEmpty) &&
       !filter.interactiveOnly &&
       onGrepPath) {
-    final String textValue = value.isNotEmpty ? value : label;
+    final String textValue = value.isNotEmpty ? value : name;
     buffer.writeln('${_indent(depth)}- text "${_escape(textValue)}"');
     childDepth = depth + 1;
   }
@@ -692,7 +705,7 @@ void _emitNode({
       buffer: buffer,
       groupId: groupId,
       elementByRenderObject: elementByRenderObject,
-      nodesByLabel: nodesByLabel,
+      nodesByName: nodesByName,
       includeEnrichers: includeEnrichers,
       filter: filter,
       enclosingTextboxRenderObject: childEnclosingTextbox,
