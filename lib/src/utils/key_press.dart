@@ -128,8 +128,9 @@ String? semanticsLabelFor(RenderObject renderObject) {
 /// Presses a key down and lets it up again, the way a keyboard does.
 ///
 /// Focus parked on the root scope (see [parkedFocusNode]) is given back first,
-/// or the key would reach no widget. Only focus moves: no lifecycle state is
-/// sent, and the next real lifecycle change parks or restores it as usual.
+/// or the key would reach no widget. Only focus moves: a text field keeps its
+/// caret and selection, no lifecycle state is sent, and the next real
+/// lifecycle change parks or restores focus as usual.
 /// Focus the user cleared with `unfocus()` sits on an enclosing scope, not on
 /// the root, and stays there.
 ///
@@ -179,8 +180,16 @@ KeyPressReport deliverKeyPress({
   final FocusManager manager = FocusManager.instance;
   final bool parked = manager.primaryFocus == manager.rootScope;
   if (parked) {
+    // A single-line field on desktop and web selects all its text when it
+    // gains focus, except on a real resume, so the key would replace it.
+    final TextEditingController? text = parkedFocusNode()?.context
+        ?.findAncestorStateOfType<EditableTextState>()
+        ?.widget
+        .controller;
+    final TextSelection? selection = text?.selection;
     manager.rootScope.requestFocus();
     manager.applyFocusChangesIfNeeded();
+    if (selection != null && selection.isValid) text!.selection = selection;
   }
   final FocusNode? focused = manager.primaryFocus;
   final String? focusNode = focused == null ? null : focusNodeLabel(focused);

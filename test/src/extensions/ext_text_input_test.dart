@@ -1760,6 +1760,30 @@ void main() {
       variant: desktop,
     );
 
+    testWidgets('a text field gets its caret back with the focus', (
+      WidgetTester tester,
+    ) async {
+      final TextEditingController controller = TextEditingController(
+        text: 'abc',
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TextField(controller: controller)),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      controller.selection = const TextSelection.collapsed(offset: 2);
+      await tester.pump();
+      await deactivate(tester);
+
+      await press(tester, 'Backspace');
+
+      expect(controller.text, 'ac');
+      // macOS edits a field through its own text input channel, not the key.
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
     testWidgets('a user unfocus is left alone, while active and once parked', (
       WidgetTester tester,
     ) async {

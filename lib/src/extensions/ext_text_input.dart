@@ -351,15 +351,18 @@ TextFieldTarget? resolveTextFieldTarget({
 /// refused: a static-text handle (a label above its field) keeps the nearest
 /// fallback, which is exactly what it is for. An entry without a node, such as
 /// one text of a tile that also holds a button, takes the role of the control
-/// round it. [verb] names the extension in the message (`type`, `clear`,
-/// `fill`).
+/// round it, unless it holds a field itself. [verb] names the extension in the
+/// message (`type`, `clear`, `fill`).
 developer.ServiceExtensionResponse? refuseNonTextRef({
   required String verb,
   required String ref,
   required RefEntry? entry,
 }) {
-  final SemanticsNode? node =
-      entry?.node ?? semanticsOwnerAbove(entry?.renderObject)?.debugSemantics;
+  if (entry == null) return null;
+  SemanticsNode? node = entry.node;
+  if (node == null && _resolveEditableTextState(entry.element) == null) {
+    node = semanticsOwnerAbove(entry.renderObject)?.debugSemantics;
+  }
   if (node == null) return null;
   final String? role = _nonTextControlRole(node);
   if (role == null) return null;

@@ -1248,6 +1248,45 @@ void main() {
       );
     });
 
+    testWidgets(
+      'a dialog tile found by its title wins over a button under it',
+      (WidgetTester tester) async {
+        final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navigator,
+            home: Scaffold(
+              body: ElevatedButton(
+                onPressed: () {},
+                child: const Text('Email'),
+              ),
+            ),
+          ),
+        );
+        showDialog<void>(
+          context: navigator.currentContext!,
+          builder: (BuildContext context) => Dialog(
+            child: Column(
+              children: <Widget>[
+                for (final String title in <String>['Email', 'Phone'])
+                  ListTile(
+                    title: Text(title),
+                    subtitle: const Text('Work'),
+                    onTap: () {},
+                  ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          resolveRefForAction('text=Email')!.rect,
+          tester.getRect(find.byType(ListTile).first),
+        );
+      },
+    );
+
     testWidgets('a label may contain "="', (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Text('a=b'))),
