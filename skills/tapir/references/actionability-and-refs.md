@@ -129,7 +129,7 @@ tapir_fill { ref: "text=Email", text: "a@example.com" }
 - One interactive match beats plain text: a title and a button that both read "Delete" give the button.
 - Several interactive matches, or several with none interactive, are `refused`. The message lists each label and rect. Take the ref of the right one from `tapir_snap`, or use a unique `key=`; repeating the call gives the same answer.
 - No match is `not_found`, with close labels in `suggestions` for `text=`. An unknown prefix or an empty value is `invalid_param`.
-- It is resolved once per call and mints no token; the response echoes the selector as `ref`. A selector is matched afresh on every call.
+- It is resolved once per call and mints no token; a response that has a `ref` echoes the selector there. A selector is matched afresh on every call.
 
 ## Snap or observe
 

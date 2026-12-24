@@ -53,7 +53,8 @@ final class KeyPressReport {
   /// it takes from the text input channel), and when nothing has focus. False
   /// is not "nothing happened": a handler can act and still answer `ignored`,
   /// and `HardwareKeyboard` and late key handlers are not counted. Null when
-  /// the event has not reached the focus tree, because the binding holds it
+  /// the event was not seen at the focus tree: an early handler registered
+  /// before this press threw, or the binding holds it
   /// back behind a real key it is still waiting on.
   final bool? consumed;
 

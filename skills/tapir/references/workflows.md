@@ -31,7 +31,7 @@ Playbooks for the longer loops an agent runs through tapir. Each assumes the app
 
 ```text
 1. tapir_tap { ref: "text=Delete account" }                      the gate scrolls it into view
-2. tapir_scroll { ref: "text=Delete account", intoView: true }   only for a nested or horizontal list; then tap again
+2. tapir_scroll { ref: "text=Delete account", intoView: true }   only when the tap was refused as off-viewport; then tap again
 ```
 
 The gate already scrolls a target into view under one `Scrollable`, so step 2 matters for nested or horizontal lists. A row Flutter has not built yet has no node: scroll the list by a delta first (`tapir_scroll { ref: "<a visible row>", dy: 600 }`), then tap. `not_found` means nothing in the live tree matches: a collapsed section, an unselected tab, data still loading.
