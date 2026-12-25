@@ -183,8 +183,8 @@ not specific to a browser tab.
 **Workaround:**
 
 - Nothing, by default: tapir delivers `resumed` and forces a frame at the start of
-  each verb, and a response that did so carries `framesForced: true`. Verified on
-  macOS with the window hidden. The app's own lifecycle observers see `resumed`.
+  each verb, and a response that did so carries `framesForced: true`. The app's
+  own lifecycle observers see `resumed`.
 - If a response still carries a `warnings` block, tapir could not force frames
   (`--dart-define=TAPIR_FORCE_FRAMES=false`, a `detached` app, a wake that
   produced no frame, or any hidden web tab). Retry; if
