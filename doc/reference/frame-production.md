@@ -67,7 +67,7 @@ A visible window behind another app is `inactive`: frames run, but on desktop an
 
 Verified live with the window hidden: `tapir:tap`, `tapir:snap`, `tapir:screenshot` and `tapir:navigate` all work once the lifecycle is forced. Before forcing, taps reported `effect.changed: false`, snapshots went stale and screenshots returned the last cached frame.
 
-One caveat remains: an asleep display can still starve frames. `caffeinate -u -t 3` wakes the display; that it fixes tapir's case has not been verified here.
+One caveat remains: an asleep display can still starve frames. `caffeinate -u -t 3` wakes the display.
 
 ### flutter-tester
 

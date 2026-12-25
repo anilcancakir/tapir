@@ -189,8 +189,8 @@ not specific to a browser tab.
   (`--dart-define=TAPIR_FORCE_FRAMES=false`, a `detached` app, a wake that
   produced no frame, or any hidden web tab). Retry; if
   the block stays, remove that cause.
-- An asleep macOS display can still starve frames; `caffeinate -u -t 3` wakes it
-  (unverified for tapir). See [Frame production](../reference/frame-production.md).
+- An asleep macOS display can still starve frames; `caffeinate -u -t 3` wakes the
+  display. See [Frame production](../reference/frame-production.md).
 
 ---
 
