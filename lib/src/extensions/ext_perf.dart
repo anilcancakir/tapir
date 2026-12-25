@@ -651,8 +651,8 @@ Map<String, Object?> _env(_PerfSession session) => <String, Object?>{
 /// pre-window behavior for a host that never supplied one.
 ///
 /// `vsyncStartUs` is the engine's clock and `startUs`/`endUs` are
-/// `FlutterTimeline.now`; crumbs's record documents that their parity is
-/// unverified on native. The caller only gets here after the liveness counter
+/// `FlutterTimeline.now`, and nothing guarantees that the two share a clock on
+/// native. The caller only gets here after the liveness counter
 /// proved the session drew, so a read in which frames carry a timestamp and
 /// NONE of them lands in the window means the clocks disagree, not that the
 /// session was empty. Then every frame is kept and `clockMismatch` is set, so

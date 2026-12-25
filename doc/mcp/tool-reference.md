@@ -1004,10 +1004,9 @@ livenessBaseline, livenessFinal, complete: false}, reason }`.
 
 Check `refused` FIRST. When the liveness counter advanced by 1 or less, the
 engine rendered nothing, the response carries NO metrics at all, and the reason
-says so. A zero report would have read as "fast"; that is the reading a live
-probe produced three times against a tab that was merely behind another window.
-The liveness counter is the authority rather than the `warnings` block on the
-same response, because `SchedulerBinding.framesEnabled` was measured reporting
+says so. A zero report would read as "fast" when the tab is merely behind
+another window. The liveness counter is the authority rather than the `warnings`
+block on the same response, because `SchedulerBinding.framesEnabled` can report
 `true` on a hidden page.
 
 ### Example call

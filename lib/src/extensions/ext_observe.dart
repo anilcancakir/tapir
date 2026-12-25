@@ -199,8 +199,7 @@ Future<developer.ServiceExtensionResponse> extTapirObserveHandler(
         // node whose own name is empty means it does not resolve, exactly as
         // before.
         //
-        // **Untested, because the shape it guards could not be constructed
-        // through public widgets.** Both `MergeSemantics` forms were measured:
+        // Neither `MergeSemantics` form of the public widgets reaches this:
         // without `explicitChildNodes` the merge happens at config time and
         // the two labels agree, and with it the boundary node carries no label
         // of its own, so `ownName` is empty and the branch is already taken
