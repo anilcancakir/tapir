@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:dowel/dowel.dart';
 
+import '../utils/pointer_id.dart';
 import '../utils/actionability_gate.dart' show resolveViewFor;
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
@@ -418,8 +419,10 @@ bool _tapDismissAffordance() {
   final Rect rect = match!.rect;
   final Offset center = rect.center;
   final int viewId = resolveViewFor(null).viewId;
+  final int pointerId = nextSyntheticPointerId();
   WidgetsBinding.instance.handlePointerEvent(
     PointerDownEvent(
+      pointer: pointerId,
       position: center,
       viewId: viewId,
       timeStamp: Duration.zero,
@@ -428,6 +431,7 @@ bool _tapDismissAffordance() {
   );
   WidgetsBinding.instance.handlePointerEvent(
     PointerUpEvent(
+      pointer: pointerId,
       position: center,
       viewId: viewId,
       timeStamp: const Duration(milliseconds: 16),
