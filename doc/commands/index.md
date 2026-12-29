@@ -138,7 +138,7 @@ dart run tapir tapir:text_scale --reset
 
 On `flutter-tester`, `--reset` on `tapir:resize_viewport` or `tapir:device_profile` returns to the size, platform and text scale of the start. The view lasts through a hot restart: size and text scale come back about a second after it, and every verb that wakes frames waits for them. Exit `1` is bad input, an unreachable app or another project's session; `75` is an app still building, or one that has not registered `ext.tapir.*` yet.
 
-`ext.tapir.view` has no command or MCP tool of its own. It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform` name), or `reset=true`, answers `{width, height, dpr, platform}` once the size is in effect, and is `refused` (`-32001`) on any other target.
+`ext.tapir.view` is what these three commands call. It takes `width`, `height` (logical), `dpr` (default 1), `platform` (a `TargetPlatform` name) and `textScale` (a number above 0, which may come alone, or `reset`), or `reset=true`. It answers `{width, height, dpr, platform}` once the view is in effect, with `textScale` when the call named one or while one is set, and is `refused` (`-32001`) on any other target.
 
 <a name="click-variants"></a>
 ## Click variants

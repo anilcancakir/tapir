@@ -74,7 +74,7 @@ Future<int> setFlutterTesterView(
     );
     return 1;
   } on Exception catch (e) {
-    ctx.output.error('The view was not changed: $e');
+    ctx.output.error('The view change did not finish: $e');
     return 1;
   } finally {
     await client.disconnect();

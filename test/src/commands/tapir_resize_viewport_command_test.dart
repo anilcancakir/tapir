@@ -587,6 +587,8 @@ void main() {
       expect(exit, 1);
       expect(said, contains('Method not found: renamed'));
       expect(said, isNot(contains('View set')));
+      // A call can fail after the size took effect.
+      expect(said, isNot(contains('not changed')));
     });
 
     test('exits 75 while the extension is not registered yet', () async {
