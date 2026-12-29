@@ -67,6 +67,8 @@ Future<TapirAppReport?> Function(Map<String, dynamic>?) _answered({
 /// this teardown, a test that has the app report the tree off leaks ERROR
 /// rows into every following test that expects PASS.
 void _resetDoctorHooks() {
+  // The default app probe can write a recovered URI: never into the real home.
+  StateFile.debugHomeOverride = '${Directory.systemTemp.path}/tapir_no_home';
   TapirDoctorCommand.stateFileReader = () async => null;
   TapirDoctorCommand.chromePidProbe = ({required int parentPid}) async => null;
   TapirDoctorCommand.processStartTimeProbe = (int pid) => null;
@@ -815,6 +817,39 @@ Future<void> main() async {
   // implementation.
   // =========================================================================
   group('TapirDoctorCommand default probes', () {
+    test(
+      'the app probe takes the URI a cut-short start left in the log',
+      () async {
+        final Directory home = Directory.systemTemp.createTempSync(
+          'tapir_doctor_log_',
+        );
+        StateFile.debugHomeOverride = home.path;
+        addTearDown(() => home.deleteSync(recursive: true));
+        File('${File(StateFile.path).parent.path}/flutter-dev.log')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            'A Dart VM Service on Flutter test device is available at: '
+            'http://127.0.0.1:1/s3cr3t=/\n',
+          );
+        final List<String> dialled = <String>[];
+        TapirDoctorCommand.vmClientFactory = (String uri) {
+          dialled.add(uri);
+          return VmServiceClient(uri);
+        };
+
+        await TapirDoctorCommand.defaultAppProbe(<String, dynamic>{
+          'vmServiceUri': null,
+          'projectRoot': Directory.current.path,
+        });
+
+        expect(dialled, <String>['ws://127.0.0.1:1/s3cr3t=/ws']);
+        expect(
+          (await StateFile.read())?['vmServiceUri'],
+          'ws://127.0.0.1:1/s3cr3t=/ws',
+        );
+      },
+    );
+
     test('_defaultProcessStartTime resolves the test process PID via '
         '`ps -o lstart=` (POSIX) or wmic (Windows)', () {
       // Restore the production default after the suite-level setUp swapped

@@ -6,6 +6,7 @@ import 'package:meta/meta.dart';
 
 import '../cdp/cdp_client.dart';
 import '../utils/chrome_pid.dart';
+import '../utils/session_vm_service.dart';
 import 'tapir_install_command.dart';
 import 'tapir_resize_viewport_command.dart' show isFlutterTesterSession;
 
@@ -251,7 +252,8 @@ class TapirDoctorCommand extends DowelCommand {
 
   /// Production probe, and the value tests restore [appProbe] to.
   ///
-  /// One `ext.tapir.boot_id` call over the recorded `vmServiceUri`: an
+  /// One `ext.tapir.boot_id` call over the recorded `vmServiceUri`, or over
+  /// the one the run log of this project's session announced: an
   /// answer proves every `ext.tapir.*` registered, and it carries the
   /// semantics state and the enricher count. A method-not-found answer means
   /// the app never ran `TapirPlugin.install()` or was built with
@@ -261,7 +263,18 @@ class TapirDoctorCommand extends DowelCommand {
   static Future<TapirAppReport?> defaultAppProbe(
     Map<String, dynamic>? state,
   ) async {
-    final Object? uri = state?['vmServiceUri'];
+    if (state == null) return null;
+    // Recovering writes the state file, so never for another project's.
+    final bool ours =
+        sessionOwnershipError(
+          state: state,
+          workingDirectory: Directory.current.path,
+          explicitStatePath: StateFile.explicitPath(),
+        ) ==
+        null;
+    final Object? uri = ours
+        ? await sessionVmServiceUri(state)
+        : state['vmServiceUri'];
     if (uri is! String || uri.isEmpty) return null;
 
     final VmServiceClient client = vmClientFactory(uri);

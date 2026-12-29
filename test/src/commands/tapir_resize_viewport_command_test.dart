@@ -669,6 +669,30 @@ void main() {
       expect(said, isNot(contains('s3cr3t')));
     });
 
+    test('takes the URI a cut-short start left in the log', () async {
+      final service = await _FakeVmService.start(applied);
+      StateFile.debugHomeOverride = tempDir.path;
+      File('${File(StateFile.path).parent.path}/flutter-dev.log')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'A Dart VM Service on Flutter test device is available at: '
+          '${service.uri.replaceFirst('ws:', 'http:').replaceFirst('/ws', '/')}'
+          '\n',
+        );
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{'vmServiceUri': null, 'booting': true, 'pid': pid},
+      );
+
+      expect(exit, 0, reason: said);
+      expect(service.viewCalls, hasLength(1));
+      expect(said, isNot(contains('s3cr3t')));
+      final Map<String, dynamic>? recorded = await StateFile.read();
+      expect(recorded?['vmServiceUri'], service.uri);
+      expect(recorded, isNot(contains('booting')));
+    });
+
     test('says so while the session has no VM Service URI', () async {
       final (int exit, String said) = await resize(<String, Object?>{
         'reset': true,

@@ -8,6 +8,10 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A VM Service address that is only in the run log no longer stops the view commands.** When `dowel start` returns before the build ends, the session is recorded without `vmServiceUri` and the address lands in `flutter-dev.log`. `tapir:resize_viewport` and `tapir:device_profile` on `flutter-tester`, and the app checks of `tapir:doctor`, now read it from the log and record it, as the connected commands do. (#119)
+
 ## [1.2.1] - 2026-12-25
 
 ### Changed

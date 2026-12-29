@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dowel/dowel.dart';
 
 import '../cdp/cdp_client.dart';
+import '../utils/session_vm_service.dart';
 
 /// How often a held session checks that Chrome is still there.
 const Duration _kHoldPoll = Duration(milliseconds: 250);
@@ -38,8 +39,8 @@ Future<int> setFlutterTesterView(
     return 1;
   }
 
-  final Object? uri = state['vmServiceUri'];
-  if (uri is! String) {
+  final String? uri = await sessionVmServiceUri(state);
+  if (uri == null) {
     ctx.output.error(
       'The session has no vmServiceUri yet. Run `dowel status`: retry while '
       'the app is building, otherwise run '
