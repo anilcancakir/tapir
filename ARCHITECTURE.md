@@ -101,6 +101,7 @@ Hot reload:
 | A selector with several candidates is refused | Nothing in the call says which one was meant, so a first match could act on the wrong widget and report success | Acting on the first match, as `find` does | Active |
 | `ext.tapir.settle` samples the frame signals with `Future.delayed` and keeps the frame wake | `endOfFrame` schedules the frame the wait is meant to see stop; the wake counts only when a frame ran, so a hidden app tapir cannot wake still answers `frames disabled` | Registering with `ensureFrames: false`, which refuses a hidden window every other verb wakes | Active |
 | `tapir:screenshot` goes over CDP when the session has a `cdpPort` | The in-isolate capture hangs under CanvasKit and DWDS; the `tapir_screenshot` MCP tool still calls `ext.tapir.screenshot` in the isolate | One path for every target | Active |
+| Each synthetic Down to Up sequence has its own pointer id (`utils/pointer_id.dart`) | The gesture arena is keyed by it; a reused id asserts when a recogniser that won an earlier one unmounts | A fixed `pointer:` on any synthetic event | Active |
 | Perf data reaches tapir through pointers the host assigns | Tapir depends on none of the packages that feed it, so the dependency points from them to tapir | A tapir dependency on `magic` or `wind_kit` | Active |
 
 ## Change guide

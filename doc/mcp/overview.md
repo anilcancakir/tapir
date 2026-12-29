@@ -74,6 +74,7 @@ alphabetically; each link jumps to the per-tool entry in [tool-reference.md](too
 | [`tapir_reset_overlays`](tool-reference.md#tapir_reset_overlays) | Reset overlays: dismiss modals + Escape + Cancel-tap fallback (idempotent). |
 | [`tapir_resize_viewport`](tool-reference.md#tapir_resize_viewport) | Resize a `flutter-tester` app's view, or a web viewport via CDP. |
 | [`tapir_right_click`](tool-reference.md#tapir_right_click) | Fire a right (secondary mouse) click. |
+| [`tapir_text_scale`](tool-reference.md#tapir_text_scale) | Set or reset the system text scale of a `flutter-tester` app. |
 | [`tapir_run`](tool-reference.md#tapir_run) | Run several tapir verbs in one call. |
 | [`tapir_screenshot`](tool-reference.md#tapir_screenshot) | Capture a screenshot of the running app. |
 | [`tapir_scroll`](tool-reference.md#tapir_scroll) | Scroll a Scrollable widget by ref. |
@@ -105,7 +106,8 @@ dispatch path. Tapir uses two:
 - **`dowel:tapir:*`.** Dispatched in-process by the MCP server via the dowel
   registry, executing the matching CLI command: `tapir_hot_reload_and_snap`
   (`tapir:hot_reload_and_snap`), `tapir_resize_viewport` (`tapir:resize_viewport`),
-  `tapir_device_profile` (`tapir:device_profile`), `tapir_perf_run` (`tapir:perf_run`),
+  `tapir_device_profile` (`tapir:device_profile`), `tapir_text_scale` (`tapir:text_scale`),
+  `tapir_perf_run` (`tapir:perf_run`),
   `tapir_perf_compare` (`tapir:perf_compare`), `tapir_perf_trace` (`tapir:perf_trace`) and
   `tapir_run` (`tapir:run`). `tapir_hot_reload_and_snap` reloads the app and then reads it back, which
   from inside the target isolate would deadlock. It reloads by writing `r` to the `flutter run`
@@ -113,8 +115,8 @@ dispatch path. Tapir uses two:
   `dart run tapir start` (plain `flutter run` has no FIFO). And
   `tapir_resize_viewport` / `tapir_device_profile` drive Chrome DevTools Protocol on the
   host's Chromium subprocess, or, for a `flutter-tester` app, dial its VM Service and call
-  `ext.tapir.view`. The substrate routes them through the CLI command instead so
-  the orchestration runs outside the target isolate.
+  `ext.tapir.view`, which is all `tapir_text_scale` does. The substrate routes them
+  through the CLI command instead so the orchestration runs outside the target isolate.
 
 Both paths return MCP `CallToolResult` content; the agent sees no difference at the JSON-RPC
 layer. The split exists purely so the same tool catalogue can mix in-isolate VM Service calls

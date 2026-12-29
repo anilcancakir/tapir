@@ -20,7 +20,7 @@ Every `tapir_*` tool `TapirDowelProvider.mcpTools()` registers: parameters, retu
 
 ## How calls work
 
-The MCP server is dowel's (`./bin/dowel mcp:serve` or `dart run tapir mcp:serve`, client key `dowel`). Most tools call an `ext.tapir.*` extension inside the app isolate. `tapir_run`, `tapir_hot_reload_and_snap`, `tapir_perf_run`, `tapir_perf_compare`, `tapir_perf_trace`, `tapir_resize_viewport` and `tapir_device_profile` run a `dowel:tapir:*` command in the server's process instead.
+The MCP server is dowel's (`./bin/dowel mcp:serve` or `dart run tapir mcp:serve`, client key `dowel`). Most tools call an `ext.tapir.*` extension inside the app isolate. `tapir_run`, `tapir_hot_reload_and_snap`, `tapir_perf_run`, `tapir_perf_compare`, `tapir_perf_trace`, `tapir_resize_viewport`, `tapir_device_profile` and `tapir_text_scale` run a `dowel:tapir:*` command in the server's process instead.
 
 Every `ref` below (and `startRef` / `endRef` of `tapir_drag`) also takes `text=<label>` or `key=<value>` (a control with no label answers to its tooltip), so a known control needs no snapshot; no match or an ambiguous one is refused and nothing is acted on. See "Selectors in place of a ref" in `actionability-and-refs.md`.
 
@@ -255,7 +255,11 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 ### tapir_resize_viewport
 
-`width`, `height` (required unless `reset`), `dpr` (1.0), `mobile`, `touch`, `reset`. On `flutter-tester` it sets the app's own size and pixel ratio, leaves the platform alone and stays, through a hot restart too, until `reset` or the end of the app; `mobile` and `touch` change nothing. On Chrome it sets a CDP viewport override, needs the session started with `--cdp-port` and ends when the call returns; `./bin/dowel tapir:resize_viewport ... --hold` in the background keeps it. Any other target answers `CDP not enabled`.
+`width`, `height` (required unless `reset`), `dpr` (1.0), `text-scale`, `mobile`, `touch`, `reset`. On `flutter-tester` it sets the app's own size and pixel ratio (and, with `text-scale`, the system text scale), leaves the platform alone and stays, through a hot restart too, until `reset` or the end of the app; `mobile` and `touch` change nothing. Chrome refuses `text-scale`. On Chrome it sets a CDP viewport override, needs the session started with `--cdp-port` and ends when the call returns; `./bin/dowel tapir:resize_viewport ... --hold` in the background keeps it. Any other target answers `CDP not enabled`.
+
+### tapir_text_scale
+
+`scale` (a number above 0, required unless `reset`), `reset`. `flutter-tester` only: every `MediaQuery.textScalerOf` follows on the next frame, size, platform brightness and the 24 hour setting stay, and the scale lasts through a hot restart, until `reset` or the end of the app. For a large-text walk, check each screen at 1.3 and 2, then reset.
 
 ### tapir_device_profile
 

@@ -40,6 +40,7 @@ import 'commands/tapir_set_checkbox_command.dart';
 import 'commands/tapir_settle_command.dart';
 import 'commands/tapir_snap_command.dart';
 import 'commands/tapir_tap_command.dart';
+import 'commands/tapir_text_scale_command.dart';
 import 'commands/tapir_type_command.dart';
 import 'commands/tapir_wait_for_command.dart';
 import 'commands/tapir_wait_for_network_idle_command.dart';
@@ -183,6 +184,7 @@ class TapirDowelProvider extends DowelServiceProvider {
     // Wave 4 Step 6+7 (CDP): device emulation commands.
     TapirResizeViewportCommand(),
     TapirDeviceProfileCommand(),
+    TapirTextScaleCommand(),
     // D7: harness workarounds promoted to first-class commands.
     // tapir:fill = focus + clear + type + settle + stale-retry in one call.
     // tapir:reset_overlays = dismiss + Escape + Cancel-tap fallback.
@@ -1829,7 +1831,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           'On `dowel start --device=flutter-tester` the size is in effect '
           'when the call returns and stays, through a hot restart too, '
           'until `reset` or the end of the app; `mobile` and `touch` change '
-          'nothing there. In Chrome it needs --cdp-port at start and exits '
+          'nothing there, and `text-scale` sets the system text scale with '
+          'the size (Chrome refuses it). In Chrome it needs --cdp-port at start and exits '
           'with an error without it. Any other device cannot be resized.\n'
           '\n'
           'In Chrome the override lasts only as long as the CDP session '
@@ -1851,7 +1854,8 @@ class TapirDowelProvider extends DowelServiceProvider {
           'synthesis (PointerDown/Move/Up sequences).\n'
           '- Optional `reset` (boolean; default false) clears ALL viewport '
           'overrides (metrics, touch, user agent), or returns a '
-          'flutter-tester app to its size and platform at start. When true, '
+          'flutter-tester app to its size, platform and text scale at start. '
+          'When true, '
           'all other params are ignored.\n'
           '\n'
           'Examples:\n'
@@ -1883,6 +1887,12 @@ class TapirDowelProvider extends DowelServiceProvider {
                 'Device pixel ratio (optional; default 1.0). '
                 'Use 2.0 for Retina, 3.0 for iPhone Pro DPR. Must be '
                 'greater than 0.',
+          },
+          'text-scale': <String, dynamic>{
+            'type': 'number',
+            'description':
+                'System text scale (optional; flutter-tester only), e.g. '
+                '1.3 or 2. Without it the scale stays as it is.',
           },
           'mobile': <String, dynamic>{
             'type': 'boolean',
@@ -1988,6 +1998,42 @@ class TapirDowelProvider extends DowelServiceProvider {
         'additionalProperties': false,
       },
       extensionMethod: 'dowel:tapir:device_profile',
+    ),
+    McpToolDescriptor(
+      name: 'tapir_text_scale',
+      description:
+          'Set the system text scale of a flutter-tester app, or reset it.\n'
+          '\n'
+          'For a large-text walk: every `MediaQuery.textScalerOf` follows on '
+          'the next frame, while size, platform brightness and the 24 hour '
+          'setting stay. It stays, through a hot restart too, until `reset` '
+          'or the end of the app. Any other device, Chrome included, is '
+          'refused.\n'
+          '\n'
+          'Usage:\n'
+          '- `{"scale": 1.3}` or `{"scale": 2}`, then tapir_snap or '
+          'tapir_screenshot to check the reflow.\n'
+          '- `{"reset": true}` returns to the scale of the start.\n'
+          '- To set it with a size in one call, pass `text-scale` to '
+          'tapir_resize_viewport.',
+      inputSchema: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'scale': <String, dynamic>{
+            'type': 'number',
+            'description':
+                'Text scale above 0 (required unless `reset`). 1.0 is normal.',
+          },
+          'reset': <String, dynamic>{
+            'type': 'boolean',
+            'description':
+                'Return to the text scale of the start (optional; default '
+                'false). `scale` is ignored.',
+          },
+        },
+        'additionalProperties': false,
+      },
+      extensionMethod: 'dowel:tapir:text_scale',
     ),
     // -------------------------------------------------------------------
     // 27. Fill (D7): focus + clear + type + settle + stale-retry in one

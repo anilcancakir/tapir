@@ -8,6 +8,10 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- **The system text scale of a `flutter-tester` app can be set.** `tapir:text_scale --scale=1.3` (MCP `tapir_text_scale`) sets it alone and `--reset` takes it back to the value of the start; `tapir:resize_viewport --text-scale=1.3` (MCP `text-scale`) sets it with the size. Every `MediaQuery.textScalerOf` follows on the next frame, the platform brightness and the 24 hour setting stay, and it lasts through a hot restart. `tapir:resize_viewport --reset` and `tapir:device_profile --reset` take it back too. `ext.tapir.view` takes `textScale` and answers it while one is set. Chrome has no such override and refuses it. (#120)
+
 ### Fixed
 
 - **A VM Service address that is only in the run log no longer stops the view commands.** When `dowel start` returns before the build ends, the session is recorded without `vmServiceUri` and the address lands in `flutter-dev.log`. `tapir:resize_viewport` and `tapir:device_profile` on `flutter-tester`, and the app checks of `tapir:doctor`, now read it from the log and record it, as the connected commands do. (#119)

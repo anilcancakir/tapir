@@ -81,10 +81,15 @@ Future<int> setFlutterTesterView(
   }
 }
 
-/// `375x812 @ 2.0x (iOS)` for a view `ext.tapir.view` answered.
-String describeFlutterTesterView(Map<String, dynamic> view) =>
-    '${_pixels(view['width'])}x${_pixels(view['height'])} @ ${view['dpr']}x '
-    '(${view['platform']})';
+/// `375x812 @ 2.0x (iOS)` for a view `ext.tapir.view` answered, followed by
+/// `, text scale 1.3` when it answered one.
+String describeFlutterTesterView(Map<String, dynamic> view) {
+  final Object? textScale = view['textScale'];
+
+  return '${_pixels(view['width'])}x${_pixels(view['height'])} @ '
+      '${view['dpr']}x (${view['platform']})'
+      '${textScale == null ? '' : ', text scale $textScale'}';
+}
 
 String _pixels(Object? value) =>
     (value! as num).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
@@ -141,6 +146,12 @@ final class TapirResizeViewportCommand extends DowelCommand {
             'DPR for Retina simulation.',
         defaultsTo: '1.0',
       )
+      ..addOption(
+        'text-scale',
+        help:
+            'System text scale (e.g. 1.3), flutter-tester only. Without it the '
+            'scale stays as it is; tapir:text_scale changes it alone.',
+      )
       ..addFlag(
         'mobile',
         help:
@@ -166,7 +177,8 @@ final class TapirResizeViewportCommand extends DowelCommand {
         'reset',
         help:
             'Clear all emulation overrides (metrics + touch + user agent); on '
-            'flutter-tester, return to the size and platform of the start.',
+            'flutter-tester, return to the size, platform and text scale of '
+            'the start.',
         defaultsTo: false,
         negatable: false,
       );
@@ -194,6 +206,13 @@ final class TapirResizeViewportCommand extends DowelCommand {
     final Map<String, dynamic>? state = await StateFile.read();
     if (state != null && isFlutterTesterSession(state)) {
       return _resizeFlutterTester(ctx, state, reset: resetOnly);
+    }
+    if (!resetOnly && ctx.input.option('text-scale') != null) {
+      ctx.output.error(
+        '--text-scale works only on flutter-tester: Chrome has no text scale '
+        'override. Run `dowel start --device=flutter-tester`, or drop it.',
+      );
+      return 1;
     }
     if (state == null || state['cdpPort'] == null) {
       ctx.output.error(
@@ -309,6 +328,8 @@ final class TapirResizeViewportCommand extends DowelCommand {
         'width': '${ctx.input.option('width')}',
         'height': '${ctx.input.option('height')}',
         'dpr': '${ctx.input.option('dpr') ?? '1.0'}',
+        if (ctx.input.option('text-scale') case final Object textScale)
+          'textScale': '$textScale',
       },
       done: (Map<String, dynamic> view) =>
           'View set to ${describeFlutterTesterView(view)}. It stays, through a '

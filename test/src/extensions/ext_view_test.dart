@@ -3,11 +3,21 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:tapir/src/extensions/ext_view.dart';
 import 'package:tapir/src/utils/tester_view_io.dart';
+
+final RegExp _settings = RegExp(r'_updateUserSettingsData\((".*")\)\)$');
+
+/// The user settings [expression] hands the engine.
+Map<String, dynamic> _userSettings(String expression) {
+  final String literal = _settings.firstMatch(expression)![1]!;
+
+  return jsonDecode(jsonDecode(literal.replaceAll(r'\$', r'$')) as String)
+      as Map<String, dynamic>;
+}
 
 final RegExp _metrics = RegExp(
   r'devicePixelRatio: ([\d.]+), size: Size\(([\d.]+), ([\d.]+)\)',
@@ -65,6 +75,125 @@ void main() {
       );
     };
   }
+
+  group('textScale', () {
+    /// Applies both kinds of expression to the test dispatcher and view.
+    List<Map<String, dynamic>> fakeSettings(WidgetTester tester) {
+      final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[];
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      debugTesterEvaluate = (String expression) async {
+        if (expression.contains('_updateUserSettingsData')) {
+          sent.add(_userSettings(expression));
+          tester.platformDispatcher.textScaleFactorTestValue =
+              (sent.last['textScaleFactor'] as num).toDouble();
+          return;
+        }
+        final RegExpMatch match = _metrics.firstMatch(expression)!;
+        tester.view.devicePixelRatio = double.parse(match[1]!);
+        tester.view.physicalSize = Size(
+          double.parse(match[2]!),
+          double.parse(match[3]!),
+        );
+      };
+
+      return sent;
+    }
+
+    late double fourteen;
+    late Brightness brightness;
+    final Widget app = MaterialApp(
+      home: Builder(
+        builder: (BuildContext context) {
+          fourteen = MediaQuery.textScalerOf(context).scale(14);
+          brightness = MediaQuery.platformBrightnessOf(context);
+          return const SizedBox();
+        },
+      ),
+    );
+
+    testWidgets('scales the text, keeps the other settings, and resets', (
+      tester,
+    ) async {
+      final List<Map<String, dynamic>> sent = fakeSettings(tester);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+      await tester.pumpWidget(app);
+
+      final response = await _view(tester, <String, String>{
+        'textScale': '1.3',
+      });
+
+      expect(_payload(response)['textScale'], 1.3);
+      expect(fourteen, closeTo(18.2, 0.001));
+      expect(brightness, Brightness.dark);
+      expect(sent.single['platformBrightness'], 'dark');
+      expect(sent.single['alwaysUse24HourFormat'], isTrue);
+
+      final reset = await _view(tester, <String, String>{'textScale': 'reset'});
+
+      expect(_payload(reset)['textScale'], 1.0);
+      expect(fourteen, 14);
+      expect(brightness, Brightness.dark);
+    });
+
+    testWidgets('survives a hot restart, and a resize keeps it', (
+      tester,
+    ) async {
+      fakeSettings(tester);
+      await tester.pumpWidget(app);
+      await _view(tester, <String, String>{'textScale': '2'});
+      final resized = await _view(tester, <String, String>{
+        'width': '375',
+        'height': '667',
+      });
+      expect(_payload(resized)['textScale'], 2.0);
+
+      // What a hot restart does: the engine sends the boot settings again and
+      // every static is gone.
+      resetTesterViewForTesting();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.reset();
+      restoreTesterView();
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+
+      expect(fourteen, 28);
+      expect(tester.view.physicalSize, const Size(375, 667));
+
+      // A reset of the whole view takes the text scale back too.
+      await _view(tester, <String, String>{'reset': 'true'});
+      expect(fourteen, 14);
+    });
+
+    testWidgets('applies with a size in one call', (tester) async {
+      fakeSettings(tester);
+      await tester.pumpWidget(app);
+
+      final response = await _view(tester, <String, String>{
+        'width': '375',
+        'height': '667',
+        'textScale': '1.3',
+      });
+
+      expect(_payload(response)['width'], 375.0);
+      expect(fourteen, closeTo(18.2, 0.001));
+    });
+
+    for (final String bad in <String>['0', '-1', 'NaN', 'large']) {
+      testWidgets('refuses textScale=$bad and changes nothing', (tester) async {
+        final List<Map<String, dynamic>> sent = fakeSettings(tester);
+
+        final response = await _view(tester, <String, String>{
+          'textScale': bad,
+        });
+
+        expect(response.errorDetail, contains('textScale'));
+        expect(sent, isEmpty);
+      });
+    }
+  });
 
   testWidgets('answers the view once it is in effect', (tester) async {
     fakeEngine(tester);

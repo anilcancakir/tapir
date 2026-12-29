@@ -43,6 +43,7 @@ Exit `0` is success and `1` is failure, including the verdicts a summary would h
 | `tapir:set_checkbox` | `effect.verified` is false (the summary names the value read back); `--json` and `--includeSnapshot` print the response and exit 0 |
 | `tapir:hot_reload_and_snap` | `reloaded` is false (the JSON is still printed): a compile error, or no reload line in the `flutter run` log within 10 seconds |
 | `tapir:resize_viewport`, `tapir:device_profile` | Bad input, no `cdpPort` on a target other than `flutter-tester`, or on the tester an unreachable app or another project's session. A tester app still building, or not yet registering `ext.tapir.*`, exits `75` |
+| `tapir:text_scale`, `tapir:resize_viewport --text-scale` | Any target other than `flutter-tester`; on the tester as above |
 | `tapir:perf_end` | The report is `refused` (the engine drew nothing; no metrics) |
 | `tapir:perf_compare` | An error-level regression |
 | `tapir:perf_campaign` | Any scenario failed |
@@ -187,9 +188,12 @@ An in-app capture (every target except a `--cdp-port` web session) is two image 
 ./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=2   # flutter-tester
 ./bin/dowel tapir:resize_viewport --width=390 --height=844 --dpr=3.0 --mobile --touch --hold &   # Chrome
 ./bin/dowel tapir:resize_viewport --reset
+./bin/dowel tapir:resize_viewport --width=375 --height=667 --dpr=2 --text-scale=1.3   # flutter-tester
+./bin/dowel tapir:text_scale --scale=2                      # text scale alone, flutter-tester
+./bin/dowel tapir:text_scale --reset
 ```
 
-On `flutter-tester` a resize sets size and pixel ratio (`--dpr` defaults to 1) and leaves the platform alone; a preset also sets the platform (iPhone and iPad iOS, Pixel android, desktop macOS). The view stays, through a hot restart too, until `--reset` (the size and platform of the start) or the end of the app, and `--mobile`, `--touch` and `--hold` change nothing there. Any other device cannot be resized. Neither verb can be a `tapir:run` step.
+On `flutter-tester` a resize sets size and pixel ratio (`--dpr` defaults to 1) and leaves the platform alone; a preset also sets the platform (iPhone and iPad iOS, Pixel android, desktop macOS). The view stays, through a hot restart too, until `--reset` (the size, platform and text scale of the start) or the end of the app, and `--mobile`, `--touch` and `--hold` change nothing there. Any other device cannot be resized. `tapir:text_scale --reset` takes back the text scale alone. None of the three verbs can be a `tapir:run` step.
 
 In Chrome an `Emulation.*` override lasts only as long as the CDP session that set it. Without `--hold` both commands close theirs on exit and the page returns to its own size (only `tapir:device_profile`'s window size stays); `tapir:resize_viewport --hold` in the background keeps it while you drive. It ends when Chrome closes, so `dowel stop` ends it too.
 
