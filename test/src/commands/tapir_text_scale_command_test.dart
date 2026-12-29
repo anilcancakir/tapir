@@ -99,6 +99,24 @@ void main() {
     expect(said, contains('--scale'));
   });
 
+  for (final String scale in <String>['reset', 'large', '0', '-1', 'NaN']) {
+    test('refuses --scale=$scale without calling the app', () async {
+      final FakeViewService service = await FakeViewService.start(_answer);
+
+      final (int exit, String said) = await run(
+        <String, Object?>{'scale': scale},
+        <String, dynamic>{
+          'device': 'flutter-tester',
+          'vmServiceUri': service.uri,
+        },
+      );
+
+      expect(exit, 1);
+      expect(said, contains('number above 0'));
+      expect(service.viewCalls, isEmpty);
+    });
+  }
+
   for (final Map<String, dynamic>? state in <Map<String, dynamic>?>[
     null,
     <String, dynamic>{'device': 'chrome', 'cdpPort': 9222},

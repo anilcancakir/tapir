@@ -167,6 +167,47 @@ void main() {
       expect(fourteen, 14);
     });
 
+    testWidgets('refuses textScale=reset beside a size, rather than drop it', (
+      tester,
+    ) async {
+      final List<Map<String, dynamic>> sent = fakeSettings(tester);
+
+      final response = await _view(tester, <String, String>{
+        'width': '375',
+        'height': '667',
+        'textScale': 'reset',
+      });
+
+      expect(response.errorDetail, contains('textScale'));
+      expect(sent, isEmpty);
+      expect(tester.view.physicalSize, const Size(2400, 1800));
+    });
+
+    testWidgets('a reset finds the size of a call whose scale step failed', (
+      tester,
+    ) async {
+      fakeSettings(tester);
+      final Future<void> Function(String) engine = debugTesterEvaluate!;
+      debugTesterEvaluate = (String expression) async {
+        if (expression.contains('_updateUserSettingsData')) {
+          throw StateError('no such method');
+        }
+        await engine(expression);
+      };
+
+      final failed = await _view(tester, <String, String>{
+        'width': '375',
+        'height': '667',
+        'textScale': '1.3',
+      });
+      expect(failed.errorDetail, contains('no such method'));
+      expect(tester.view.physicalSize, const Size(375, 667));
+
+      await _view(tester, <String, String>{'reset': 'true'});
+
+      expect(tester.view.physicalSize, const Size(2400, 1800));
+    });
+
     testWidgets('applies with a size in one call', (tester) async {
       fakeSettings(tester);
       await tester.pumpWidget(app);

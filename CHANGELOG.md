@@ -15,7 +15,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 ### Fixed
 
 - **A VM Service address that is only in the run log no longer stops the view commands.** When `dowel start` returns before the build ends, the session is recorded without `vmServiceUri` and the address lands in `flutter-dev.log`. `tapir:resize_viewport` and `tapir:device_profile` on `flutter-tester`, and the app checks of `tapir:doctor`, now read it from the log and record it, as the connected commands do. (#119)
-- **Each synthetic pointer sequence has an id of its own.** Tap, double click, right click, hover, drag, `tapir:set_checkbox` and the dismiss tap of `tapir:reset_overlays` reused fixed ids. A tap that unmounted a widget tapped earlier, such as a press outside an open popover, then failed the gesture arena's assertion in a debug build and left the widget tree broken. (#121)
+- **Each synthetic pointer sequence has an id of its own.** Tap, double click, right click, hover, drag and `tapir:set_checkbox` reused fixed ids. A tap that unmounted a widget tapped earlier, such as a press outside an open popover, then failed the gesture arena's assertion in a debug build and left the widget tree broken. (#121)
 
 ## [1.2.1] - 2026-12-25
 

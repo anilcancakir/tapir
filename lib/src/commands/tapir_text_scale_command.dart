@@ -47,6 +47,13 @@ final class TapirTextScaleCommand extends DowelCommand {
       return 1;
     }
 
+    // `reset` is the extension's keyword, so only a number goes on as a scale.
+    final double? number = double.tryParse('$scale');
+    if (!reset && (number == null || !number.isFinite || number <= 0)) {
+      ctx.output.error('--scale must be a number above 0, got "$scale".');
+      return 1;
+    }
+
     // 2. Only a flutter-tester app can set its own user settings.
     final Map<String, dynamic>? state = await StateFile.read();
     if (state == null || !isFlutterTesterSession(state)) {

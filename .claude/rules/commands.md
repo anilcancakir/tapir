@@ -15,9 +15,9 @@ One file per command, `lib/src/commands/tapir_<verb>_command.dart`, extending `D
 
 ## Boot
 
-`CommandBoot.connected` needs a running app (the session state under `~/.dowel/`). `CommandBoot.none` runs without one (`tapir:install`, `tapir:doctor`, `tapir:perf_campaign`, `tapir:perf_compare`, and the CDP verbs `tapir:resize_viewport` and `tapir:device_profile`, which drive Chrome from the host, or dial a `flutter-tester` app themselves through `setFlutterTesterView`). `tapir:run` accepts connected verbs only.
+`CommandBoot.connected` needs a running app (the session state under `~/.dowel/`). `CommandBoot.none` runs without one (`tapir:install`, `tapir:doctor`, `tapir:perf_campaign`, `tapir:perf_compare`, `tapir:text_scale`, which dials a `flutter-tester` app through `setFlutterTesterView`, and the CDP verbs `tapir:resize_viewport` and `tapir:device_profile`, which drive Chrome from the host, or dial a `flutter-tester` app the same way). `tapir:run` accepts connected verbs only.
 
-An MCP tool routes through `dowel:tapir:*` instead of an `ext.tapir.*` call when the work cannot run in the target isolate or spans several calls: `hot_reload_and_snap` (an in-isolate self-reload deadlocks), `resize_viewport` and `device_profile` (CDP), `perf_run`, `perf_compare`, `perf_trace`, `run`.
+An MCP tool routes through `dowel:tapir:*` instead of an `ext.tapir.*` call when the work cannot run in the target isolate or spans several calls: `hot_reload_and_snap` (an in-isolate self-reload deadlocks), `resize_viewport` and `device_profile` (CDP), `text_scale` (the command makes the session checks), `perf_run`, `perf_compare`, `perf_trace`, `run`.
 
 `tapir_evaluate` is MCP-only: dowel's server evaluates the expression in the app's root library through the VM Service, `dowel tinker` evaluates the same way, and `ext.tapir.evaluate` is a sentinel that never evaluates by itself. Never mirror it under `tapir:`.
 

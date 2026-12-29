@@ -202,18 +202,35 @@ Future<void> resetTesterView() => _afterPending(() async {
 Future<void> _change(_View Function(_View last) next) =>
     _afterPending(() async {
       final _View boot = _boot ??= _readView();
-      final _View view = next(
-        _current ??
-            (
-              width: boot.width,
-              height: boot.height,
-              dpr: boot.dpr,
-              platform: null,
-              textScale: null,
-            ),
-      );
-      await _apply(view);
+      final _View last =
+          _current ??
+          (
+            width: boot.width,
+            height: boot.height,
+            dpr: boot.dpr,
+            platform: null,
+            textScale: null,
+          );
+      final _View view = next(last);
 
+      // 1. Size and platform first, remembered at once: a reset then finds
+      //    them also when the text scale step below fails.
+      final _View sized = (
+        width: view.width,
+        height: view.height,
+        dpr: view.dpr,
+        platform: view.platform,
+        textScale: last.textScale,
+      );
+      await _apply(sized);
+      _remember(boot, sized);
+
+      // 2. A new text scale.
+      final double? textScale = view.textScale;
+      if (textScale == null || textScale == last.textScale) return;
+
+      await _applyTextScale(textScale);
+      await awaitFrameOrTimeout(timeout: const Duration(seconds: 2));
       _remember(boot, view);
     });
 

@@ -323,7 +323,7 @@ in the background.
 On `dowel start --device=flutter-tester` a preset sets the size, the pixel ratio and the
 Flutter target platform (iPhone and iPad iOS, Pixel android, desktop macOS), through
 [`ext.tapir.view`](#tapir_resize_viewport). They stay, through a hot restart too, until `reset` or
-the end of the app, and `reset` returns to the size and platform of the start.
+the end of the app, and `reset` returns to the size, platform and text scale of the start.
 
 ### Input schema
 
@@ -331,7 +331,7 @@ the end of the app, and `reset` returns to the size and platform of the start.
 |:---|:---|:---|:---|
 | `preset` | string | no | One of `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. Omit when using `list` or `reset`. |
 | `list` | boolean | no | List all available presets. When `true`, `preset` + `reset` are ignored. Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size, platform and text scale at start. Default `false`. |
 
 ### Returns
 

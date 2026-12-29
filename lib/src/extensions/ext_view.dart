@@ -60,7 +60,13 @@ Future<developer.ServiceExtensionResponse> tapirViewHandler(
       return _currentView();
     }
     final String? rawTextScale = params['textScale'];
-    if (rawTextScale == 'reset') {
+    final bool resizes = <String>[
+      'width',
+      'height',
+      'dpr',
+      'platform',
+    ].any(params.containsKey);
+    if (rawTextScale == 'reset' && !resizes) {
       await resetTesterTextScale();
       return _currentView(withTextScale: true);
     }
@@ -71,15 +77,12 @@ Future<developer.ServiceExtensionResponse> tapirViewHandler(
     if (rawTextScale != null &&
         (textScale == null || !textScale.isFinite || textScale <= 0)) {
       return tapirError(
-        'param "textScale" must be a number above 0 or "reset", got '
-        '"$rawTextScale"',
+        'param "textScale" must be a number above 0, or "reset" without a size '
+        'or platform, got "$rawTextScale"',
         TapirErrorEnvelope.invalidParam('textScale'),
       );
     }
-    final bool textScaleAlone =
-        textScale != null &&
-        !<String>['width', 'height', 'dpr', 'platform'].any(params.containsKey);
-    if (textScaleAlone) {
+    if (textScale != null && !resizes) {
       await setTesterTextScale(textScale);
       return _currentView(withTextScale: true);
     }
