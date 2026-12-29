@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/pointer_id.dart';
 import '../utils/actionability_gate.dart'
     show
         ActionabilityReport,
@@ -547,7 +548,7 @@ Rect _globalRectOf(SemanticsNode node, FlutterView view) {
 /// to that file and exposing it would break the module boundary. Both copies
 /// must be kept in sync if the timing constants ever change.
 Future<void> _injectTapAt(Offset center, Element element) async {
-  const int pointerId = 1;
+  final int pointerId = nextSyntheticPointerId();
   final int viewId = resolveViewFor(element).viewId;
   const Duration ts = Duration.zero;
 

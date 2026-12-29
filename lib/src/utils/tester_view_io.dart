@@ -10,13 +10,15 @@ import 'package:flutter/widgets.dart';
 
 import 'frame_sync.dart';
 
-/// Logical size, device pixel ratio and target platform override of the view.
-/// A null `platform` means tapir was not asked for one.
+/// Logical size, device pixel ratio, target platform override and system text
+/// scale of the view. A null `platform` or `textScale` means tapir was not asked
+/// for one.
 typedef _View = ({
   double width,
   double height,
   double dpr,
   TargetPlatform? platform,
+  double? textScale,
 });
 
 /// How long one VM Service answer may take. The first `evaluate` after a
@@ -121,44 +123,123 @@ void restoreTesterView() {
   );
 }
 
-/// Sets the logical size and [dpr] of the view, and the target platform when
-/// [platform] is given, and remembers them for a hot restart.
+/// The text scale tapir last set; null while the one of the start stands.
+double? get testerTextScale => _current?.textScale;
+
+/// Sets the logical size and [dpr] of the view, the target platform when
+/// [platform] is given and the system text scale when [textScale] is, and
+/// remembers them for a hot restart. What is not given stays as it was.
 ///
-/// Completes once the view reports the new size and a frame has run. Throws
+/// Completes once the view reports the new values and a frame has run. Throws
 /// [StateError] when the VM Service refuses or the view does not follow.
 Future<void> setTesterView({
   required double width,
   required double height,
   required double dpr,
   TargetPlatform? platform,
-}) => _afterPending(() async {
-  final _View boot = _boot ??= _readView();
-  final _View view = (
+  double? textScale,
+}) => _change(
+  (_View last) => (
     width: width,
     height: height,
     dpr: dpr,
-    platform: platform ?? _current?.platform,
-  );
-  await _apply(view);
+    platform: platform ?? last.platform,
+    textScale: textScale ?? last.textScale,
+  ),
+);
 
-  _current = view;
-  _stateFile.writeAsStringSync(
-    jsonEncode(<String, Object?>{'boot': _toJson(boot), 'view': _toJson(view)}),
-  );
+/// Sets the system text scale and leaves size and platform as they are. Fails
+/// like [setTesterView].
+Future<void> setTesterTextScale(double textScale) => _change(
+  (_View last) => (
+    width: last.width,
+    height: last.height,
+    dpr: last.dpr,
+    platform: last.platform,
+    textScale: textScale,
+  ),
+);
+
+/// Returns to the text scale the process started with and keeps size and
+/// platform. Fails like [setTesterView]; a no-op while none was set.
+Future<void> resetTesterTextScale() => _afterPending(() async {
+  final _View? boot = _boot;
+  final _View? current = _current;
+  if (boot == null || current == null || current.textScale == null) return;
+
+  await _applyTextScale(boot.textScale!);
+  await awaitFrameOrTimeout(timeout: const Duration(seconds: 2));
+
+  _remember(boot, (
+    width: current.width,
+    height: current.height,
+    dpr: current.dpr,
+    platform: current.platform,
+    textScale: null,
+  ));
 });
 
-/// Returns to the size, ratio and platform the process started with. Fails
-/// like [setTesterView]; a no-op while nothing was changed.
+/// Returns to the size, ratio, platform and text scale the process started with.
+/// Fails like [setTesterView]; a no-op while nothing was changed.
 Future<void> resetTesterView() => _afterPending(() async {
   final _View? boot = _boot;
   final _View? current = _current;
   if (boot == null || current == null) return;
 
-  await _apply(boot, clearPlatform: current.platform != null);
+  await _apply((
+    width: boot.width,
+    height: boot.height,
+    dpr: boot.dpr,
+    platform: boot.platform,
+    textScale: current.textScale == null ? null : boot.textScale,
+  ), clearPlatform: current.platform != null);
 
   _boot = _current = null;
   if (_stateFile.existsSync()) _stateFile.deleteSync();
 });
+
+/// Applies the view [next] makes of the one in effect, then remembers it.
+Future<void> _change(_View Function(_View last) next) =>
+    _afterPending(() async {
+      final _View boot = _boot ??= _readView();
+      final _View last =
+          _current ??
+          (
+            width: boot.width,
+            height: boot.height,
+            dpr: boot.dpr,
+            platform: null,
+            textScale: null,
+          );
+      final _View view = next(last);
+
+      // 1. Size and platform first, remembered at once: a reset then finds
+      //    them also when the text scale step below fails.
+      final _View sized = (
+        width: view.width,
+        height: view.height,
+        dpr: view.dpr,
+        platform: view.platform,
+        textScale: last.textScale,
+      );
+      await _apply(sized);
+      _remember(boot, sized);
+
+      // 2. A new text scale.
+      final double? textScale = view.textScale;
+      if (textScale == null || textScale == last.textScale) return;
+
+      await _applyTextScale(textScale);
+      await awaitFrameOrTimeout(timeout: const Duration(seconds: 2));
+      _remember(boot, view);
+    });
+
+void _remember(_View boot, _View view) {
+  _current = view;
+  _stateFile.writeAsStringSync(
+    jsonEncode(<String, Object?>{'boot': _toJson(boot), 'view': _toJson(view)}),
+  );
+}
 
 Future<void> _afterPending(Future<void> Function() change) {
   final Future<void>? before = _pending;
@@ -228,8 +309,47 @@ Future<void> _apply(_View view, {bool clearPlatform = false}) async {
     await WidgetsBinding.instance.reassembleApplication();
   }
 
-  // 4. The caller's next screenshot must show the result.
+  // 4. The text scale, when one was asked for.
+  if (view.textScale case final double textScale) {
+    await _applyTextScale(textScale);
+  }
+
+  // 5. The caller's next screenshot must show the result.
   await awaitFrameOrTimeout(timeout: const Duration(seconds: 2));
+}
+
+/// Hands the engine the user settings again, with [textScale] in them.
+Future<void> _applyTextScale(double textScale) async {
+  final PlatformDispatcher dispatcher =
+      WidgetsBinding.instance.platformDispatcher;
+
+  // 1. The call replaces every setting, so the others go back as they are.
+  final String settings = jsonEncode(<String, Object?>{
+    'textScaleFactor': textScale,
+    'alwaysUse24HourFormat': dispatcher.alwaysUse24HourFormat,
+    'platformBrightness': dispatcher.platformBrightness.name,
+    'nativeSpellCheckServiceDefined': dispatcher.nativeSpellCheckServiceDefined,
+    'supportsShowingSystemContextMenu':
+        dispatcher.supportsShowingSystemContextMenu,
+    'systemFontFamily': dispatcher.systemFontFamily,
+  });
+  // A JSON string is a Dart string literal too, once `$` cannot interpolate.
+  final String literal = jsonEncode(settings).replaceAll(r'$', r'\$');
+  await (debugTesterEvaluate ?? _evaluate)(
+    'Timer.run(() => PlatformDispatcher.instance._updateUserSettingsData('
+    '$literal))',
+  );
+
+  // 2. Queued like the size, so read it back.
+  for (int polls = 0; dispatcher.textScaleFactor != textScale; polls++) {
+    if (polls == _metricsPolls) {
+      throw StateError(
+        'the app did not take the text scale $textScale; tapir:exceptions may '
+        'say why',
+      );
+    }
+    await Future<void>.delayed(_metricsPoll);
+  }
 }
 
 FlutterView get _flutterView =>
@@ -247,6 +367,7 @@ _View _readView() {
     height: view.physicalSize.height / view.devicePixelRatio,
     dpr: view.devicePixelRatio,
     platform: debugDefaultTargetPlatformOverride,
+    textScale: WidgetsBinding.instance.platformDispatcher.textScaleFactor,
   );
 }
 
@@ -255,6 +376,7 @@ Map<String, Object?> _toJson(_View view) => <String, Object?>{
   'height': view.height,
   'dpr': view.dpr,
   'platform': view.platform?.name,
+  'textScale': view.textScale,
 };
 
 _View _fromJson(Map<String, dynamic> json) => (
@@ -262,6 +384,7 @@ _View _fromJson(Map<String, dynamic> json) => (
   height: (json['height'] as num).toDouble(),
   dpr: (json['dpr'] as num).toDouble(),
   platform: TargetPlatform.values.asNameMap()[json['platform']],
+  textScale: (json['textScale'] as num?)?.toDouble(),
 );
 
 Future<void> _evaluate(String expression) async {

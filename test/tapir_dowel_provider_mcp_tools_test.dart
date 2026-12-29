@@ -14,8 +14,8 @@ void main() {
       cmds = TapirDowelProvider().commands();
     });
 
-    test('returns exactly 43 commands', () {
-      expect(cmds, hasLength(43));
+    test('returns exactly 44 commands', () {
+      expect(cmds, hasLength(44));
     });
 
     test('registers tapir:run as a connected command', () {
@@ -31,6 +31,7 @@ void main() {
         containsAll(<String>[
           // Snapshot, tap, screenshot.
           'TapirSnapCommand',
+          'TapirTextScaleCommand',
           'TapirTapCommand',
           'TapirScreenshotCommand',
           // Installer.
@@ -93,8 +94,8 @@ void main() {
     // Length
     // -------------------------------------------------------------------------
 
-    test('returns exactly 41 descriptors', () {
-      expect(tools, hasLength(41));
+    test('returns exactly 42 descriptors', () {
+      expect(tools, hasLength(42));
     });
 
     // -------------------------------------------------------------------------
@@ -141,6 +142,7 @@ void main() {
           // Wave 4 CDP tools.
           'tapir_resize_viewport',
           'tapir_device_profile',
+          'tapir_text_scale',
           // D7: harness workarounds promoted to first-class tools.
           'tapir_fill',
           'tapir_reset_overlays',
@@ -259,6 +261,7 @@ void main() {
           byName['tapir_device_profile'],
           equals('dowel:tapir:device_profile'),
         );
+        expect(byName['tapir_text_scale'], equals('dowel:tapir:text_scale'));
         // D7.
         expect(byName['tapir_fill'], equals('ext.tapir.fill'));
         expect(
@@ -624,6 +627,16 @@ void main() {
       expect(properties.keys, contains('dpr'));
       expect(properties.keys, isNot(contains('deviceScaleFactor')));
       expect(resize.description, isNot(contains('deviceScaleFactor')));
+    });
+
+    test('the text scale is passable over MCP, alone or with a size', () {
+      Iterable<String> keys(String name) =>
+          (tools.firstWhere((t) => t.name == name).inputSchema['properties']
+                  as Map<String, dynamic>)
+              .keys;
+
+      expect(keys('tapir_resize_viewport'), contains('text-scale'));
+      expect(keys('tapir_text_scale'), <String>['scale', 'reset']);
     });
 
     test('tapir_device_profile does not declare required params', () {

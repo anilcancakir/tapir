@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../tapir_plugin.dart';
 import '../ref_registry.dart';
+import '../utils/pointer_id.dart';
 import '../utils/actionability_gate.dart';
 import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
@@ -256,13 +257,6 @@ RefEntry _relocateStaleRef(String ref, RefEntry stale) {
 /// Flutter's gesture recognizer logic.
 const int _kDragSteps = 5;
 
-/// Pointer ID used for single-touch events (tap, hover).
-///
-/// The framework caches a hit-test result keyed by pointer ID for the
-/// duration of a Down→Up sequence. Using different IDs across independent
-/// gesture sequences avoids cache collisions from concurrent calls.
-const int _kSinglePointer = 1;
-
 /// The logical-pixel point named by [params]' [xKey] and [yKey], or null
 /// when either is absent or not a number.
 Offset? _pointParam(Map<String, String> params, String xKey, String yKey) {
@@ -357,18 +351,11 @@ EditableTextState? _findEditableTextState(Element element) {
 /// 4. Two endOfFrame awaits (concurrent evaluate microtask interleave per
 ///    Oracle watch-out in `oracle-v3-architecture.md`).
 ///
-/// [pointerId] must be unique relative to any concurrent in-flight Down/Up
-/// sequence. Callers that issue sequential taps may reuse the same ID between
-/// sequences because the Up event closes the hit-test cache entry.
-///
 /// [element] is the tap target; the events go into the view it belongs to,
 /// the same view the actionability gate measured. Null for a dispatch at raw
 /// coordinates.
-Future<void> _injectTap(
-  Offset center, {
-  Element? element,
-  int pointerId = _kSinglePointer,
-}) async {
+Future<void> _injectTap(Offset center, {Element? element}) async {
+  final int pointerId = nextSyntheticPointerId();
   final viewId = resolveViewFor(element).viewId;
   final ts = Duration.zero;
 
@@ -781,7 +768,7 @@ Future<developer.ServiceExtensionResponse> tapirHoverHandler(
     await runPerfInteraction<void>('hover', ref, () async {
       WidgetsBinding.instance.handlePointerEvent(
         PointerHoverEvent(
-          pointer: _kSinglePointer,
+          pointer: nextSyntheticPointerId(),
           position: hoverCenter,
           viewId: viewId,
           timeStamp: Duration.zero,
@@ -826,11 +813,6 @@ Future<developer.ServiceExtensionResponse> tapirHoverHandler(
 /// Injects a Down→N×Move→Up pointer sequence. Five intermediate Move events
 /// are spaced 16ms apart so velocity recognizers can compute a valid drag
 /// velocity.
-///
-/// **Pointer ID uniqueness**: the drag uses pointer ID 2 to avoid colliding
-/// with any concurrent single-touch event that uses ID 1. Sequential drags
-/// may reuse ID 2 because the Up event closes the hit-test cache entry before
-/// the next Down.
 ///
 /// Three shapes, tried in this order:
 /// - `startRef` + `endRef`: from one widget's center to another's. Both ends
@@ -1014,7 +996,7 @@ Future<developer.ServiceExtensionResponse> tapirDragHandler(
   }
 }
 
-/// Carries pointer 2 from [start] to [end] in logical pixels as one
+/// Carries a pointer from [start] to [end] in logical pixels as one
 /// interaction on [target], then waits two frames for drag-end callbacks and
 /// the rebuild.
 ///
@@ -1026,8 +1008,7 @@ Future<void> _injectDrag(
   String target, {
   Element? element,
 }) async {
-  // Drag uses pointer ID 2 to stay separate from single-touch events (ID 1).
-  const int dragPointer = 2;
+  final int dragPointer = nextSyntheticPointerId();
   final viewId = resolveViewFor(element).viewId;
 
   await runPerfInteraction<void>('drag', target, () async {
@@ -1080,9 +1061,8 @@ Future<void> _injectDrag(
 /// Handler for the `ext.tapir.double_click` VM Service extension.
 ///
 /// Fires two tap sequences at the widget identified by `ref` with a ~100ms
-/// delay between them, matching Playwright's double-click model. Both taps
-/// share the same pointer ID ([_kSinglePointer]) since the Up event from
-/// the first tap closes the hit-test cache entry before the second Down.
+/// delay between them, matching Playwright's double-click model. Each tap has
+/// a pointer id of its own.
 ///
 /// Passes through the same 4-gate actionability check as [tapirTapHandler]
 /// (enabled, zero-rect, off-viewport, stable/receives-events). The snapshot
@@ -1182,10 +1162,9 @@ Future<developer.ServiceExtensionResponse> tapirDoubleClickHandler(
       // 2. Inter-tap delay (~100ms) to match Playwright's double-click timing.
       await Future<void>.delayed(const Duration(milliseconds: 100));
 
-      // 3. Second tap: pointer ID reused safely because the first Up event
-      //    closed the hit-test cache entry (sequential, non-concurrent).
-      //    Re-resolve the live center again (D1): the first tap may itself have
-      //    rebuilt the host into a shifted slot between the two clicks.
+      // 3. Second tap. Re-resolve the live center again (D1): the first tap may
+      //    itself have rebuilt the host into a shifted slot between the two
+      //    clicks.
       try {
         await _injectTap(
           dispatchRectOf(target)?.center ?? target.rect.center,
@@ -1306,10 +1285,11 @@ Future<developer.ServiceExtensionResponse> tapirRightClickHandler(
     // once so the Down and the matching Up share the same point.
     final Offset rightClickCenter =
         dispatchRectOf(entry)?.center ?? entry.rect.center;
+    final int pointerId = nextSyntheticPointerId();
     await runPerfInteraction<void>('right_click', ref, () async {
       WidgetsBinding.instance.handlePointerEvent(
         PointerDownEvent(
-          pointer: _kSinglePointer,
+          pointer: pointerId,
           position: rightClickCenter,
           viewId: viewId,
           timeStamp: ts,
@@ -1320,7 +1300,7 @@ Future<developer.ServiceExtensionResponse> tapirRightClickHandler(
       await Future<void>.delayed(const Duration(milliseconds: 50));
       WidgetsBinding.instance.handlePointerEvent(
         PointerUpEvent(
-          pointer: _kSinglePointer,
+          pointer: pointerId,
           position: rightClickCenter,
           viewId: viewId,
           timeStamp: const Duration(milliseconds: 50),

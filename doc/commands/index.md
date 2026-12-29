@@ -127,11 +127,18 @@ Size and device of the running app, on `flutter-tester` and on Chrome with a CDP
 | Command | Description | Boot Mode | VM Extension |
 |:---------|:-------------|:-----------|:--------------|
 | `tapir:device_profile` | Emulate a device profile. On `flutter-tester` it sets size, pixel ratio and target platform (iPhone and iPad iOS, Pixel android, desktop macOS), which stay until `--reset` or the end of the app. On Chrome (viewport + DPR + touch + user agent, via CDP) the emulation lasts only as long as the command's CDP session, which closes on exit; only the window size stays. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
-| `tapir:resize_viewport` | Resize the running app. On `flutter-tester` `--width`, `--height` and `--dpr` (default 1) set the app's own view, which stays until `--reset` or the end of the app; `--mobile`, `--touch` and `--hold` change nothing there and the command says so. On Chrome it overrides the viewport through CDP, and Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+| `tapir:resize_viewport` | Resize the running app. On `flutter-tester` `--width`, `--height` and `--dpr` (default 1) set the app's own view, which stays until `--reset` or the end of the app, and `--text-scale` sets the system text scale with it; `--mobile`, `--touch` and `--hold` change nothing there and the command says so. On Chrome it overrides the viewport through CDP, and Chrome drops the override when the command exits; `--hold` keeps it until Ctrl-C or Chrome exits. `--text-scale` is refused there. | none | `ext.tapir.view` on `flutter-tester`, else none (CDP direct) |
+| `tapir:text_scale` | Set the system text scale of a `flutter-tester` app with `--scale=<n>` (e.g. `1.3` or `2`), or return to the one of the start with `--reset`, size and platform untouched. Platform brightness and the 24 hour setting stay. Any other device is refused. | none | `ext.tapir.view` |
 
-On `flutter-tester`, `--reset` on either command returns to the size and platform of the start. The view lasts through a hot restart: the size comes back about a second after it, and every verb that wakes frames waits for it. Exit `1` is bad input, an unreachable app or another project's session; `75` is an app still building, or one that has not registered `ext.tapir.*` yet.
+```bash
+dart run tapir tapir:resize_viewport --width=375 --height=667 --dpr=2 --text-scale=1.3
+dart run tapir tapir:text_scale --scale=2
+dart run tapir tapir:text_scale --reset
+```
 
-`ext.tapir.view` has no command or MCP tool of its own. It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform` name), or `reset=true`, answers `{width, height, dpr, platform}` once the size is in effect, and is `refused` (`-32001`) on any other target.
+On `flutter-tester`, `--reset` on `tapir:resize_viewport` or `tapir:device_profile` returns to the size, platform and text scale of the start. The view lasts through a hot restart: size and text scale come back about a second after it, and every verb that wakes frames waits for them. Exit `1` is bad input, an unreachable app or another project's session; `75` is an app still building, or one that has not registered `ext.tapir.*` yet.
+
+`ext.tapir.view` is what these three commands call. It takes `width`, `height` (logical), `dpr` (default 1), `platform` (a `TargetPlatform` name) and `textScale` (a number above 0, which may come alone, or `reset`), or `reset=true`. It answers `{width, height, dpr, platform}` once the view is in effect, with `textScale` when the call named one or while one is set, and is `refused` (`-32001`) on any other target.
 
 <a name="click-variants"></a>
 ## Click variants
@@ -232,7 +239,7 @@ One measurement session and its drill-down. `tapir:perf_begin` opens it (`--mode
 <a name="boot-mode-and-deep-dives"></a>
 ## Boot mode and deep-dives
 
-`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile` and `tapir:resize_viewport` run with `CommandBoot.none` (the last two dial Chrome DevTools Protocol on Chrome, and on `flutter-tester` dial the VM Service themselves). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
+`tapir:install`, `tapir:doctor`, `tapir:perf_compare`, `tapir:perf_campaign`, `tapir:device_profile`, `tapir:resize_viewport` and `tapir:text_scale` run with `CommandBoot.none` (`tapir:device_profile` and `tapir:resize_viewport` dial Chrome DevTools Protocol on Chrome, and on `flutter-tester` they and `tapir:text_scale` dial the VM Service themselves). Every other command is `CommandBoot.connected`: it dials the VM Service URI recorded for the project's dowel session and fails fast when the running app cannot be reached.
 
 These commands earn their own pages: [tapir:install](tapir-install.md), [tapir:run](tapir-run.md), [tapir:snap](tapir-snap.md), [tapir:tap](tapir-tap.md), [tapir:fill](tapir-fill.md), [tapir:reset_overlays](tapir-reset-overlays.md), [tapir:screenshot](tapir-screenshot.md), [tapir:find](tapir-find.md), [tapir:doctor](tapir-doctor.md), [tapir:observe](tapir-observe.md), [tapir:perf_begin](tapir-perf-begin.md), [tapir:perf_end](tapir-perf-end.md), [tapir:perf_insight](tapir-perf-insight.md), [tapir:perf_run](tapir-perf-run.md), [tapir:perf_compare](tapir-perf-compare.md), [tapir:perf_trace](tapir-perf-trace.md), [tapir:perf_campaign](tapir-perf-campaign.md). Slug rule: the URL replaces the `:` separator with `-`. The other commands share this index page; reach for `dart run dowel help <name>` for their full flag surface.
 

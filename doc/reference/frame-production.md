@@ -71,7 +71,7 @@ One caveat remains: an asleep display can still starve frames. `caffeinate -u -t
 
 ### flutter-tester
 
-A `flutter-tester` app has no window. A hot restart brings back the size of the start, and the view set with [`tapir:resize_viewport`](../commands/index.md#cdp) is applied again about a second later. Every verb that wakes frames waits for it, so a snapshot or screenshot right after the restart sees the set size; the perf verbs, which do not wake frames, do not wait.
+A `flutter-tester` app has no window. A hot restart brings back the size of the start, and the view set with [`tapir:resize_viewport`](../commands/index.md#cdp) or [`tapir:text_scale`](../commands/index.md#cdp) is applied again about a second later. Every verb that wakes frames waits for it, so a snapshot or screenshot right after the restart sees the set size; the perf verbs, which do not wake frames, do not wait.
 
 ### Web
 

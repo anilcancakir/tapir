@@ -2,7 +2,7 @@
 
 Verify the `tapir` runtime and the consumer-side wiring health in a single pass.
 
-`tapir:doctor` reads the consumer's filesystem and the dowel session state file, and, when a session is recorded, asks the running app over the VM Service (`ext.tapir.boot_id`) for what only the app can report: whether tapir registered, whether the Semantics tree is on and how many snapshot enrichers it holds. It runs the checks below in order, each emitting one row via the `DowelOutput` facade (a coloured `✓` / `⚠` / `✗` / `ℹ` symbol in TTY mode, plain text under buffered or null output).
+`tapir:doctor` reads the consumer's filesystem and the dowel session state file, and, when a session is recorded, asks the running app over the VM Service (`ext.tapir.boot_id`) for what only the app can report: whether tapir registered, whether the Semantics tree is on and how many snapshot enrichers it holds. When this project's session holds no VM Service address yet, it reads the one the run log announced and records it in the state file. It runs the checks below in order, each emitting one row via the `DowelOutput` facade (a coloured `✓` / `⚠` / `✗` / `ℹ` symbol in TTY mode, plain text under buffered or null output).
 
 - [Synopsis](#synopsis)
 - [Arguments](#arguments)

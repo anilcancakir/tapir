@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tapir/src/cdp/cdp_client.dart';
 import 'package:tapir/src/commands/tapir_resize_viewport_command.dart';
 
+import '../../_support/fake_view_service.dart';
 import '../cdp/fake_cdp_server.dart';
 
 // ---------------------------------------------------------------------------
@@ -29,59 +30,6 @@ Future<String> _writeState(Directory tempDir, Map<String, dynamic> data) async {
   final stateFile = File('${stateDir.path}/state.json');
   await stateFile.writeAsString(jsonEncode(data));
   return tempDir.path;
-}
-
-/// A VM Service with one isolate that answers `ext.tapir.view` with
-/// [viewAnswer] and records the parameters it was sent.
-class _FakeVmService {
-  _FakeVmService._(this._server);
-
-  final HttpServer _server;
-  final List<Map<String, dynamic>> viewCalls = <Map<String, dynamic>>[];
-
-  String get uri => 'ws://127.0.0.1:${_server.port}/s3cr3t=/ws';
-
-  static Future<_FakeVmService> start(Map<String, Object?> viewAnswer) async {
-    final service = _FakeVmService._(await HttpServer.bind('127.0.0.1', 0));
-    service._server.listen((HttpRequest request) async {
-      final WebSocket socket = await WebSocketTransformer.upgrade(request);
-      socket.listen((Object? message) {
-        final call = jsonDecode(message! as String) as Map<String, dynamic>;
-        final bool isView = call['method'] == 'ext.tapir.view';
-        if (isView) {
-          service.viewCalls.add(
-            Map<String, dynamic>.of(call['params'] as Map<String, dynamic>)
-              ..remove('isolateId'),
-          );
-        }
-        socket.add(
-          jsonEncode(<String, Object?>{
-            'jsonrpc': '2.0',
-            'id': call['id'],
-            if (isView)
-              ...viewAnswer
-            else
-              'result': <String, Object?>{
-                'type': 'VM',
-                'isolates': <Map<String, Object?>>[
-                  <String, Object?>{
-                    'type': '@Isolate',
-                    'id': 'isolates/1',
-                    'name': 'main',
-                    'number': '1',
-                    'isSystemIsolate': false,
-                    'isolateGroupId': 'isolateGroups/1',
-                  },
-                ],
-              },
-          }),
-        );
-      });
-    });
-    addTearDown(() => service._server.close(force: true));
-
-    return service;
-  }
 }
 
 void main() {
@@ -572,7 +520,7 @@ void main() {
     }
 
     test('sets the view over the VM Service, without CDP', () async {
-      final service = await _FakeVmService.start(applied);
+      final service = await FakeViewService.start(applied);
 
       final (int exit, String said) = await resize(
         <String, Object?>{'width': '375', 'height': '812', 'dpr': '2'},
@@ -591,7 +539,7 @@ void main() {
     });
 
     test('accepts the Chrome flags and says the size stays', () async {
-      final service = await _FakeVmService.start(applied);
+      final service = await FakeViewService.start(applied);
 
       final (int exit, String said) = await resize(
         <String, Object?>{
@@ -611,7 +559,7 @@ void main() {
     });
 
     test('--reset asks for the boot view', () async {
-      final service = await _FakeVmService.start(applied);
+      final service = await FakeViewService.start(applied);
 
       final (int exit, _) = await resize(
         <String, Object?>{'reset': true},
@@ -623,7 +571,7 @@ void main() {
     });
 
     test('exits 1 with the reason when the app refuses', () async {
-      final service = await _FakeVmService.start(<String, Object?>{
+      final service = await FakeViewService.start(<String, Object?>{
         'error': <String, Object?>{
           'code': -32000,
           'message': 'Server error',
@@ -639,10 +587,12 @@ void main() {
       expect(exit, 1);
       expect(said, contains('Method not found: renamed'));
       expect(said, isNot(contains('View set')));
+      // A call can fail after the size took effect.
+      expect(said, isNot(contains('not changed')));
     });
 
     test('exits 75 while the extension is not registered yet', () async {
-      final service = await _FakeVmService.start(<String, Object?>{
+      final service = await FakeViewService.start(<String, Object?>{
         'error': <String, Object?>{'code': -32601, 'message': 'no method'},
       });
 
@@ -669,6 +619,80 @@ void main() {
       expect(said, isNot(contains('s3cr3t')));
     });
 
+    test('takes the URI a cut-short start left in the log', () async {
+      final service = await FakeViewService.start(applied);
+      StateFile.debugHomeOverride = tempDir.path;
+      File('${File(StateFile.path).parent.path}/flutter-dev.log')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          'A Dart VM Service on Flutter test device is available at: '
+          '${service.uri.replaceFirst('ws:', 'http:').replaceFirst('/ws', '/')}'
+          '\n',
+        );
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{'width': '375', 'height': '812'},
+        <String, dynamic>{'vmServiceUri': null, 'booting': true, 'pid': pid},
+      );
+
+      expect(exit, 0, reason: said);
+      expect(service.viewCalls, hasLength(1));
+      expect(said, isNot(contains('s3cr3t')));
+      final Map<String, dynamic>? recorded = await StateFile.read();
+      expect(recorded?['vmServiceUri'], service.uri);
+      expect(recorded, isNot(contains('booting')));
+    });
+
+    test('sends the text scale with the size, and says it', () async {
+      final service = await FakeViewService.start(<String, Object?>{
+        'result': <String, Object?>{
+          'width': 375.0,
+          'height': 667.0,
+          'dpr': 2.0,
+          'platform': 'android',
+          'textScale': 1.3,
+        },
+      });
+
+      final (int exit, String said) = await resize(
+        <String, Object?>{
+          'width': '375',
+          'height': '667',
+          'dpr': '2',
+          'text-scale': 1.3,
+        },
+        <String, dynamic>{'vmServiceUri': service.uri},
+      );
+
+      expect(exit, 0, reason: said);
+      expect(service.viewCalls.single['textScale'], '1.3');
+      expect(said, contains('375x667 @ 2.0x (android), text scale 1.3'));
+    });
+
+    test('refuses --text-scale in Chrome, before any CDP call', () async {
+      await _writeState(tempDir, <String, dynamic>{
+        'device': 'chrome',
+        'cdpPort': 9222,
+      });
+      StateFile.debugHomeOverride = tempDir.path;
+      CdpClient.cdpHttpGet = (Uri _) async => fail('no CDP call');
+      final output = BufferedOutput();
+
+      final int exit = await TapirResizeViewportCommand().handle(
+        _StubContext(
+          input: MapInput(<String, Object?>{
+            'width': '375',
+            'height': '667',
+            'text-scale': '1.3',
+          }),
+          output: output,
+        ),
+      );
+
+      expect(exit, 1);
+      expect(output.content, contains('--text-scale works only on'));
+    });
+
     test('says so while the session has no VM Service URI', () async {
       final (int exit, String said) = await resize(<String, Object?>{
         'reset': true,
@@ -688,7 +712,7 @@ void main() {
     });
 
     test('refuses the session of another project', () async {
-      final service = await _FakeVmService.start(applied);
+      final service = await FakeViewService.start(applied);
 
       final (int exit, String said) = await resize(
         <String, Object?>{'width': '375', 'height': '812'},

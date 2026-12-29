@@ -3,8 +3,8 @@
 The input schema, return shape and an example payload for every `tapir_*` MCP tool that `TapirDowelProvider` contributes.
 
 Most tools dispatch through an `ext.tapir.*` VM Service extension. `tapir_hot_reload_and_snap`,
-`tapir_resize_viewport`, `tapir_device_profile`, `tapir_perf_run`, `tapir_perf_compare`,
-`tapir_perf_trace` and `tapir_run` route through the `dowel:tapir:*` substrate path to a CLI command,
+`tapir_resize_viewport`, `tapir_device_profile`, `tapir_text_scale`, `tapir_perf_run`,
+`tapir_perf_compare`, `tapir_perf_trace` and `tapir_run` route through the `dowel:tapir:*` substrate path to a CLI command,
 because their orchestration cannot run inside the target isolate.
 
 Sections are ordered alphabetically. Every section names the dispatch surface
@@ -52,6 +52,7 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_settle](#tapir_settle)
 - [tapir_snap](#tapir_snap)
 - [tapir_tap](#tapir_tap)
+- [tapir_text_scale](#tapir_text_scale)
 - [tapir_triple_click](#tapir_triple_click)
 - [tapir_type](#tapir_type)
 - [tapir_wait_for](#tapir_wait_for)
@@ -322,7 +323,7 @@ in the background.
 On `dowel start --device=flutter-tester` a preset sets the size, the pixel ratio and the
 Flutter target platform (iPhone and iPad iOS, Pixel android, desktop macOS), through
 [`ext.tapir.view`](#tapir_resize_viewport). They stay, through a hot restart too, until `reset` or
-the end of the app, and `reset` returns to the size and platform of the start.
+the end of the app, and `reset` returns to the size, platform and text scale of the start.
 
 ### Input schema
 
@@ -330,7 +331,7 @@ the end of the app, and `reset` returns to the size and platform of the start.
 |:---|:---|:---|:---|
 | `preset` | string | no | One of `iphone-x`, `iphone-13`, `iphone-15-pro`, `pixel-5`, `pixel-8`, `ipad-pro-12.9`, `desktop-1440`, `desktop-1920`. Omit when using `list` or `reset`. |
 | `list` | boolean | no | List all available presets. When `true`, `preset` + `reset` are ignored. Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size, platform and text scale at start. Default `false`. |
 
 ### Returns
 
@@ -1255,17 +1256,20 @@ Chrome DevTools Protocol. Any other device cannot be resized.
 On `dowel start --device=flutter-tester` the size is in effect when the call returns and
 stays, through a hot restart too (the size comes back about a second after it, and every
 verb that wakes frames waits for it), until `reset` or the end of the app. It leaves the
-platform alone, and `mobile` and `touch` change nothing there.
+platform alone, `text-scale` sets the system text scale with the size (see
+[`tapir_text_scale`](#tapir_text_scale)), and `mobile` and `touch` change nothing there.
 
 In Chrome it requires dowel to have been started with `--cdp-port`. Chrome drops the
 override when the DevTools session that sent it detaches, so through this tool it ends when
 the call returns; the CLI's `--hold` flag (`tapir:resize_viewport --hold`, run in the
 background) keeps the session open and is the way to drive the app at the new size.
 
-`ext.tapir.view` is what the tester path calls; it has no MCP tool or command of its own.
-It takes `width`, `height` (logical), `dpr` (default 1) and `platform` (a `TargetPlatform`
-name), or `reset=true`, answers `{ width, height, dpr, platform }` once the size is in
-effect, and is `refused` (`-32001`) on any other target.
+`ext.tapir.view` is what the tester path calls, for this tool, `tapir_device_profile` and
+`tapir_text_scale`. It takes `width`, `height` (logical), `dpr` (default 1), `platform` (a
+`TargetPlatform` name) and `textScale` (a number above 0, which may come alone, or `reset`),
+or `reset=true`. It answers `{ width, height, dpr, platform }` once the view is in effect,
+with `textScale` when the call named one or while one is set, and is `refused` (`-32001`) on
+any other target.
 
 ### Input schema
 
@@ -1274,17 +1278,19 @@ effect, and is `refused` (`-32001`) on any other target.
 | `width` | integer | no | Viewport width in CSS pixels (e.g. `375` for mobile, `1440` for desktop). Required unless `reset`: the command refuses a resize without it. |
 | `height` | integer | no | Viewport height in CSS pixels. Required unless `reset`. |
 | `dpr` | number | no | Device pixel ratio (default `1.0`). Use `2.0` for Retina, `3.0` for iPhone Pro. Must be > 0. |
+| `text-scale` | number | no | System text scale, e.g. `1.3` or `2`, on `flutter-tester` only; Chrome refuses it. Without it the scale stays as it is. |
 | `mobile` | boolean | no | Enable mobile device profile. Default `false`. |
 | `touch` | boolean | no | Enable touch event synthesis (browser fires touch events instead of mouse). Default `false`. |
-| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size and platform at start. When `true`, all other params are ignored. Default `false`. |
+| `reset` | boolean | no | Clear all viewport overrides (metrics + touch + user agent), or return a `flutter-tester` app to its size, platform and text scale at start. When `true`, all other params are ignored. Default `false`. |
 
 ### Returns
 
 Success: the command's text output. In Chrome, `Viewport override sent: 375x812 @ 3.0x
 (mobile=true touch=true).` followed by a note that the override ends with the call; with
 `reset: true`, `Viewport reset to defaults.` On `flutter-tester`, `View set to 375x812 @
-2.0x (android). It stays, through a hot restart too, until --reset or the end of the app.`,
-or `View back to <size> (<platform>).` for a reset.
+2.0x (android). It stays, through a hot restart too, until --reset or the end of the app.`
+(with `, text scale 1.3` after the platform while one is set), or `View back to <size>
+(<platform>).` for a reset.
 
 Errors (the call is reported with `isError`): `CDP not enabled` when the session has no
 `cdpPort` on a target other than `flutter-tester`; on the tester, an unreachable app or
@@ -1357,7 +1363,7 @@ characters>`), then the last step's full output. The batch stops at the first fa
 and returns `step N failed (exit C): <step>` with that step's output; with `continue: true`
 it runs every step and reports the first failure. A step with `--until=<text>` whose text does
 not appear fails this way, although its action was sent: do not repeat it. A step cannot be another `tapir_run`, nor a
-verb that does not run on the connected app (resize_viewport, device_profile, install, doctor, perf_campaign,
+verb that does not run on the connected app (resize_viewport, device_profile, text_scale, install, doctor, perf_campaign,
 perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--find`,
 `--find-key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
 snapshot.
@@ -1795,6 +1801,40 @@ the same route could match.
 
 ```json
 { "name": "tapir_tap", "arguments": { "ref": "e5" } }
+```
+
+---
+
+<a name="tapir_text_scale"></a>
+## tapir_text_scale
+
+Dispatch: `dowel:tapir:text_scale`
+
+Set the system text scale of a `flutter-tester` app, or reset it, for a large-text walk:
+every `MediaQuery.textScalerOf` follows on the next frame. Size, platform, platform
+brightness and the 24 hour setting stay. The scale lasts through a hot restart, until
+`reset` or the end of the app. Any other device, Chrome included, is refused.
+
+### Input schema
+
+| Parameter | Type | Required | Description |
+|:---|:---|:---|:---|
+| `scale` | number | no | Text scale above 0; `1.0` is normal. Required unless `reset`: the command refuses a call with neither. |
+| `reset` | boolean | no | Return to the text scale of the start; `scale` is ignored. Default `false`. |
+
+### Returns
+
+Success: `Text scale set to 1.3. It stays, through a hot restart too, until --reset or the
+end of the app.`, or `Text scale back to 1.0.` for a reset.
+
+Errors (the call is reported with `isError`): any session but a `flutter-tester` one, an
+unreachable app, another project's session, or an app still building or not yet registering
+`ext.tapir.view`.
+
+### Example call
+
+```json
+{ "name": "tapir_text_scale", "arguments": { "scale": 1.3 } }
 ```
 
 ---
