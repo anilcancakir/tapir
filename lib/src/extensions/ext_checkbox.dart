@@ -22,7 +22,6 @@ import '../utils/effect_report.dart';
 import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/perf_interaction.dart';
-import '../utils/semantics_rect.dart';
 import 'ext_pointer.dart' show resolveRefForAction;
 
 // ---------------------------------------------------------------------------
@@ -418,7 +417,7 @@ _CheckedRead _readCheckedState(RefEntry entry) {
     found: true,
     ambiguous: false,
     value: _flagsOf(control)!.value,
-    rect: globalRectOfNode(control, resolveViewFor(entry.element)),
+    rect: _globalRectOf(control, resolveViewFor(entry.element)),
     control: start == null ? null : _nodeOwner(start, control),
   );
 }
@@ -512,6 +511,33 @@ RenderBox? _annotatedControl(RenderObject root) {
   if (found.length != 1) return null;
   final RenderBox box = found.single;
   return box.attached && box.hasSize ? box : null;
+}
+
+/// [node]'s rect in global logical pixels, the space pointer events use.
+///
+/// A [SemanticsNode.rect] is local to the node; each transform up to the
+/// root maps it onto the parent, the way `globalRectFromSemantics` in
+/// `ext_find.dart` composes them. The root's transform folds in [view]'s
+/// device pixel ratio, so the composed rect is physical and is divided back.
+Rect _globalRectOf(SemanticsNode node, FlutterView view) {
+  Rect rect = node.rect;
+  for (
+    SemanticsNode? current = node;
+    current != null;
+    current = current.parent
+  ) {
+    final Matrix4? transform = current.transform;
+    if (transform != null) {
+      rect = MatrixUtils.transformRect(transform, rect);
+    }
+  }
+  final double dpr = view.devicePixelRatio;
+  return Rect.fromLTRB(
+    rect.left / dpr,
+    rect.top / dpr,
+    rect.right / dpr,
+    rect.bottom / dpr,
+  );
 }
 
 /// Injects a tap sequence (Down + 50ms + Up) at [center] in logical pixels,

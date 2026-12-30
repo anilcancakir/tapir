@@ -582,6 +582,105 @@ void main() {
       expect(pressed, ['Close']);
     });
 
+    testWidgets('passes over a button scrolled out of reach', (tester) async {
+      final List<String> pressed = <String>[];
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final _FakeModalRoute modal = _FakeModalRoute(
+        label: 'refusing',
+        guard: _ExitGuard.refuse,
+        child: (_FakeModalRoute route) => Material(
+          child: SizedBox(
+            height: 300,
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 100,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 120),
+                        TextButton(
+                          onPressed: () => pressed.add('Cancel'),
+                          child: const Text('Cancel'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  height: 100,
+                  child: TextButton(
+                    onPressed: () => pressed.add('Delete account'),
+                    child: const Text('Delete account'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => pressed.add('Close'),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        tester.state<NavigatorState>(find.byType(Navigator)).push(modal),
+      );
+      await tester.pumpAndSettle();
+
+      expect((await reset(tester))['dismissTapped'], isTrue);
+      expect(pressed, ['Close']);
+    });
+
+    testWidgets('leaves a button of the page around the modal alone', (
+      tester,
+    ) async {
+      final List<String> pressed = <String>[];
+      final GlobalKey<NavigatorState> shell = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                TextButton(
+                  onPressed: () => pressed.add('shell Cancel'),
+                  child: const Text('Cancel'),
+                ),
+                Expanded(
+                  child: Navigator(
+                    key: shell,
+                    onGenerateRoute: (RouteSettings settings) =>
+                        MaterialPageRoute<void>(
+                          settings: settings,
+                          builder: (_) => const Text('page'),
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      unawaited(
+        shell.currentState!.push(
+          _FakeModalRoute(
+            label: 'refusing',
+            guard: _ExitGuard.refuse,
+            child: (_FakeModalRoute route) => Material(
+              child: TextButton(
+                onPressed: () => pressed.add('Close'),
+                child: const Text('Close'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect((await reset(tester))['dismissTapped'], isTrue);
+      expect(pressed, ['Close']);
+    });
+
     testWidgets('reports no tap when no button matches', (tester) async {
       final List<String> pressed = <String>[];
       final _FakeModalRoute modal = await open(tester, ['Keep'], pressed);

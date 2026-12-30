@@ -226,7 +226,7 @@ Future<ActionabilityReport> ensureActionableForViews(
       why: 'no FlutterView is attached',
     );
   }
-  final Rect viewport = _visibleViewportOf(view);
+  final Rect viewport = visibleViewportOf(view);
   Rect currentRect = rect;
   // The pointer lands at the center, so a target whose center sits outside
   // the visible viewport (half under the keyboard, say) is scrolled in too;
@@ -404,7 +404,7 @@ FlutterView selectView({
 /// practice. The engine keeps laying the app out under it, so a widget there
 /// still has an on-screen rect, but a person's touch lands on the keyboard
 /// and a synthetic one lands on whatever the app drew beneath it.
-Rect _visibleViewportOf(FlutterView view) {
+Rect visibleViewportOf(FlutterView view) {
   final double dpr = view.devicePixelRatio;
   final Size physical = view.physicalSize;
   final ViewPadding insets = view.viewInsets;
@@ -498,7 +498,7 @@ Rect _clippedToViewport(Rect rect, Element element) {
       dispatcher.implicitView ??
       dispatcher.views.firstOrNull;
   if (view == null) return rect;
-  final Rect viewport = _visibleViewportOf(view);
+  final Rect viewport = visibleViewportOf(view);
   return rect.overlaps(viewport) ? rect.intersect(viewport) : rect;
 }
 

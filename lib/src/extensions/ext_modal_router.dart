@@ -1,5 +1,5 @@
 import 'dart:developer' as developer;
-import 'dart:ui' show FlutterView, Tristate;
+import 'dart:ui' show FlutterView, SemanticsFlags, Tristate;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -9,14 +9,15 @@ import 'package:flutter/widgets.dart';
 import 'package:dowel/dowel.dart';
 
 import '../utils/pointer_id.dart';
-import '../utils/actionability_gate.dart' show resolveViewFor;
+import '../utils/actionability_gate.dart'
+    show resolveViewFor, visibleViewportOf;
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/key_press.dart';
 import '../utils/perf_interaction.dart';
-import '../utils/semantics_rect.dart';
+import '../utils/viewport_visibility.dart';
 
 // ---------------------------------------------------------------------------
 // Self-registration entry point
@@ -264,10 +265,10 @@ const List<String> _kDismissLabels = <String>[
 ///    dropdown menus closed via `Shortcuts`).
 /// 3. A Cancel / Dismiss / Close / OK / Done labelled tap handles modal
 ///    barriers that require an explicit affordance to close. This layer fires
-///    only when a [PopupRoute] is still detected after layers 1-2 (see
-///    [_hasOpenOverlay]); it is deliberately not attempted for fully-custom
-///    [OverlayEntry] overlays, since tapping such a label on a clean screen
-///    would hit a legitimate page button.
+///    only for a [PopupRoute] that is still open after layers 1-2, and only
+///    on a button inside it (see [_openModals]); it is deliberately not
+///    attempted for fully-custom [OverlayEntry] overlays, since tapping such a
+///    label on a clean screen would hit a legitimate page button.
 ///
 /// Params: none.
 ///
@@ -298,14 +299,11 @@ Future<developer.ServiceExtensionResponse> tapirResetOverlaysHandler(
 
       // 3. Cancel / Dismiss labelled tap: the last-resort affordance for
       //    modal barriers that require an explicit button. Only attempted
-      //    when a PopupRoute still persists (see [_hasOpenOverlay]) so a clean
-      //    screen never has a legitimate Cancel/OK/Done button tapped by
+      //    inside a PopupRoute that still persists (see [_openModals]) so a
+      //    page never has a legitimate Cancel/OK/Done button tapped by
       //    accident.
-      bool dismissTapped = false;
-      if (_hasOpenOverlay()) {
-        dismissTapped = _tapDismissAffordance();
-        await _settleFrame();
-      }
+      final bool dismissTapped = _openModals().any(_tapDismissAffordance);
+      if (dismissTapped) await _settleFrame();
       return (popped, escaped, dismissTapped);
     });
 
@@ -364,8 +362,8 @@ bool _escapeNotDelivered(Object reason) {
   return false;
 }
 
-/// Returns `true` when any [PopupRoute] is still present in any navigator
-/// (i.e. the dismiss layer did not fully clear it).
+/// The [PopupRoute] on top of each navigator, outermost navigator first: the
+/// modals the layers before did not clear.
 ///
 /// Detection is [PopupRoute]-based only: a fully-custom [OverlayEntry] overlay
 /// with no backing [PopupRoute] is NOT detected here. Such overlays are left to
@@ -373,58 +371,88 @@ bool _escapeNotDelivered(Object reason) {
 /// fired for them, because tapping a Cancel/Close/OK/Done label on an otherwise
 /// clean screen would hit a legitimate page button. This is the deliberate
 /// trade-off behind gating layer 3 on a precise [PopupRoute] check.
-bool _hasOpenOverlay() {
+List<PopupRoute<dynamic>> _openModals() {
+  final List<PopupRoute<dynamic>> open = <PopupRoute<dynamic>>[];
   final Element? root = WidgetsBinding.instance.rootElement;
-  if (root == null) return false;
+  if (root == null) return open;
   for (final NavigatorState navigator in _collectNavigatorsInTree(root)) {
-    bool hasModal = false;
     navigator.popUntil((Route<dynamic> route) {
-      if (route is PopupRoute) hasModal = true;
+      if (route is PopupRoute) open.add(route);
       return true; // inspect only; never pop here.
     });
-    if (hasModal) return true;
+  }
+  return open;
+}
+
+/// Taps the enabled button inside [modal] named by the first of
+/// [_kDismissLabels] it has, so "Cancel" goes before an "OK" that is drawn
+/// first. Returns whether one was tapped.
+///
+/// A button the pointer would not reach (scrolled away, or under something
+/// else) is passed over: a tap at its place would press what is there instead.
+bool _tapDismissAffordance(PopupRoute<dynamic> modal) {
+  final BuildContext? content = modal.subtreeContext;
+  if (content == null) return false;
+
+  // 1. Name the buttons of the modal.
+  final Map<String, List<RenderBox>> buttons = <String, List<RenderBox>>{};
+  final Set<RenderObject> seen = <RenderObject>{};
+  void visit(Element element) {
+    final RenderObject? render = element.renderObject;
+    if (render is RenderBox &&
+        render.attached &&
+        render.hasSize &&
+        seen.add(render)) {
+      final SemanticsData? data = render.debugSemantics?.getSemanticsData();
+      if (data != null && _isPressable(data)) {
+        buttons
+            .putIfAbsent(data.label.trim().toLowerCase(), () => <RenderBox>[])
+            .add(render);
+      }
+    }
+    element.visitChildElements(visit);
+  }
+
+  content.visitChildElements(visit);
+
+  // 2. Tap the first one, in label order, that a pointer reaches.
+  final FlutterView view = resolveViewFor(content as Element);
+  final Rect viewport = visibleViewportOf(view);
+  for (final String label in _kDismissLabels) {
+    for (final RenderBox button in buttons[label.toLowerCase()] ?? const []) {
+      final Rect rect = MatrixUtils.transformRect(
+        button.getTransformTo(null),
+        Offset.zero & button.size,
+      );
+      if (!rect.overlaps(viewport)) continue;
+      final Offset point = rect.intersect(viewport).center;
+      final HitVerdict verdict = probeHitAt(
+        target: button,
+        point: point,
+        viewId: view.viewId,
+      ).verdict;
+      // The platform can swallow the probe on the web, which says nothing
+      // against the button; the actionability gate goes on there too.
+      if (verdict == HitVerdict.reached || verdict == HitVerdict.platformOnly) {
+        _tapAt(point, view.viewId);
+        return true;
+      }
+    }
   }
   return false;
 }
 
-/// Taps the centre of the enabled button named by the first of
-/// [_kDismissLabels] the live tree has, so "Cancel" goes before an "OK" that
-/// is drawn first. Returns whether one was tapped.
-bool _tapDismissAffordance() {
-  // 1. Name every button. The semantics of a view belong to the pipeline
-  //    owner of that view; the root owner has none of its own.
-  final Map<String, SemanticsNode> buttons = <String, SemanticsNode>{};
-  bool visit(SemanticsNode node) {
-    final SemanticsData data = node.getSemanticsData();
-    final bool tappable =
-        data.flagsCollection.isButton || data.hasAction(SemanticsAction.tap);
-    if (tappable && data.flagsCollection.isEnabled != Tristate.isFalse) {
-      buttons.putIfAbsent(data.label.trim().toLowerCase(), () => node);
-    }
-    node.visitChildren(visit);
+/// Whether [data] is a button that is enabled and not scrolled out of view.
+bool _isPressable(SemanticsData data) {
+  final SemanticsFlags flags = data.flagsCollection;
 
-    return true;
-  }
+  return (flags.isButton || data.hasAction(SemanticsAction.tap)) &&
+      flags.isEnabled != Tristate.isFalse &&
+      !flags.isHidden;
+}
 
-  void visitOwner(PipelineOwner owner) {
-    final SemanticsNode? root = owner.semanticsOwner?.rootSemanticsNode;
-    if (root != null) visit(root);
-    owner.visitChildren(visitOwner);
-  }
-
-  visitOwner(RendererBinding.instance.rootPipelineOwner);
-
-  // 2. Pick by label.
-  final SemanticsNode? match = _kDismissLabels
-      .map((String label) => buttons[label.toLowerCase()])
-      .nonNulls
-      .firstOrNull;
-  if (match == null) return false;
-
-  // 3. Tap it.
-  final FlutterView view = resolveViewFor(null);
-  final Offset center = globalRectOfNode(match, view).center;
-  final int viewId = view.viewId;
+/// Presses and releases at [center], in logical pixels of view [viewId].
+void _tapAt(Offset center, int viewId) {
   final int pointerId = nextSyntheticPointerId();
   WidgetsBinding.instance.handlePointerEvent(
     PointerDownEvent(
@@ -443,5 +471,4 @@ bool _tapDismissAffordance() {
       timeStamp: const Duration(milliseconds: 16),
     ),
   );
-  return true;
 }
