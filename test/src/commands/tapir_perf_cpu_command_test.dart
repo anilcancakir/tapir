@@ -105,6 +105,9 @@ void main() {
           ('a duration that is no number', {'duration': 'soon'}),
           ('a zero budget', {'budget-ms': '0'}),
           ('a zero limit', {'limit': '0'}),
+          ('a duration without end', {'duration': 'Infinity'}),
+          ('a budget of NaN', {'budget-ms': 'NaN'}),
+          ('a limit of NaN', {'limit': 'NaN'}),
         ]) {
       test('refuses $why before dialling', () async {
         expect(await run(options), 1);

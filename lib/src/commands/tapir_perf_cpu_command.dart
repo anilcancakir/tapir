@@ -309,8 +309,13 @@ String? _option(DowelContext ctx, String name) {
   return value is String && value.isNotEmpty ? value : null;
 }
 
-/// CLI options arrive as strings, MCP arguments as typed JSON.
-num? _number(Object? raw) => raw is num ? raw : num.tryParse('$raw');
+/// CLI options arrive as strings, MCP arguments as typed JSON. Null for what
+/// is no finite number: `num.tryParse` reads `NaN` and `Infinity`.
+num? _number(Object? raw) {
+  final num? value = raw is num ? raw : num.tryParse('$raw');
+
+  return value != null && value.isFinite ? value : null;
+}
 
 Future<Map<String, Object?>> _read(String path) async {
   final Object? decoded = jsonDecode(await File(path).readAsString());
