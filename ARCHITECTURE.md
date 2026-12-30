@@ -30,7 +30,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 
 ### The host half (`lib/src/commands/`, `perf/`, `cdp/`, `TapirDowelProvider`, `cli_args.dart`, `bin/tapir.dart`, `lib/cli.dart`)
 
-- Owns: the commands, the MCP descriptors (an `extensionMethod` is `ext.tapir.<verb>`, or a host-side `dowel:tapir:<verb>` route), the CDP client and device presets, the perf run driver, and the CLI wrapper.
+- Owns: the commands, the MCP descriptors (an `extensionMethod` is `ext.tapir.<verb>`, or a host-side `dowel:tapir:<verb>` route), the CDP client and device presets, the perf run driver, the CPU sample analysis (`perf/cpu_profile.dart`, pure), and the CLI wrapper.
 - Depends on: `dowel`. It reaches the app over the VM Service (`ctx.callExtension('ext.tapir.<verb>', ...)`, or dowel's `VmServiceClient` in the perf driver), through the stdin FIFO of `tapir:hot_reload_and_snap`, or over CDP to Chrome.
 
 ### The perf pointers (declared here, assigned elsewhere)
@@ -84,6 +84,8 @@ Performance session:
 2. It zeroes the host counters through `perfSessionBeginHook` and reads the liveness baseline last: `lib/src/extensions/ext_perf.dart`
 3. `perf_end` judges the liveness counter before anything else; otherwise it reads `framePerfReader`, `perfExtrasReader` and `WindDebugRegistry.currentPerf`, and `analysePerf` builds the report with the insight contributors: `lib/src/utils/perf_insights.dart:analysePerf`
 4. The rows behind each insight stay behind `ext.tapir.perf_insight`.
+
+CPU samples (`tapir:perf_cpu`), with no app extension: the command dials the session itself, so `--input` needs no app, and calls the VM Service's own methods on the main isolate, `clearCpuSamples` for a `--duration` window and `getCpuSamples` for the samples. Those are isolate methods on purpose: dowel's client sends an `isolateId` with every call, which the VM refuses on `getVM` and `getVMTimelineMicros`: `lib/src/commands/tapir_perf_cpu_command.dart`, `lib/src/perf/cpu_profile.dart:analyseCpuProfile`
 
 Hot reload:
 

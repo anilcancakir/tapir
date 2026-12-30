@@ -147,7 +147,7 @@ dart run tapir tapir:perf_end
 | `tapir:perf_begin`, `tapir:perf_end` | Bracket one interaction; `attribution` ranks the widget builds that cost time next to Wind and Magic counters, `timing` reports frame timings you can quote. A session in which the engine rendered nothing is refused (`refused: true`, exit `1`), never reported as zeros that read as fast |
 | `tapir:perf_insight` | The rows behind one insight of the last report |
 | `tapir:perf_run`, `tapir:perf_compare`, `tapir:perf_campaign` | Repeat a scenario from a clean start and write medians, judge one run against another, run a campaign of scenarios from cold starts |
-| `tapir:perf_trace --out=trace.json` | The last session as a Chrome Trace JSON for `ui.perfetto.dev` |
+| `tapir:perf_trace --out=trace.json`, `tapir:perf_cpu` | The last session as a Chrome Trace JSON for `ui.perfetto.dev`; which code blocked the UI isolate, work between frames included, from the VM CPU samples |
 
 ## MCP server and clients
 

@@ -14,8 +14,8 @@ void main() {
       cmds = TapirDowelProvider().commands();
     });
 
-    test('returns exactly 44 commands', () {
-      expect(cmds, hasLength(44));
+    test('returns exactly 45 commands', () {
+      expect(cmds, hasLength(45));
     });
 
     test('registers tapir:run as a connected command', () {
@@ -76,6 +76,7 @@ void main() {
           'TapirPerfRunCommand',
           'TapirPerfCompareCommand',
           'TapirPerfTraceCommand',
+          'TapirPerfCpuCommand',
           // Perf campaign.
           'TapirPerfCampaignCommand',
         ]),
@@ -94,8 +95,8 @@ void main() {
     // Length
     // -------------------------------------------------------------------------
 
-    test('returns exactly 42 descriptors', () {
-      expect(tools, hasLength(42));
+    test('returns exactly 43 descriptors', () {
+      expect(tools, hasLength(43));
     });
 
     // -------------------------------------------------------------------------
@@ -153,6 +154,7 @@ void main() {
           'tapir_perf_run',
           'tapir_perf_compare',
           'tapir_perf_trace',
+          'tapir_perf_cpu',
           'tapir_run',
         ]),
       );
@@ -280,6 +282,7 @@ void main() {
           equals('dowel:tapir:perf_compare'),
         );
         expect(byName['tapir_perf_trace'], equals('dowel:tapir:perf_trace'));
+        expect(byName['tapir_perf_cpu'], equals('dowel:tapir:perf_cpu'));
         // The batch runs every step's command in the MCP server's process on
         // its one VM Service connection.
         expect(byName['tapir_run'], equals('dowel:tapir:run'));

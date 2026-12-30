@@ -46,6 +46,7 @@ Exit `0` is success and `1` is failure, including the verdicts a summary would h
 | `tapir:text_scale`, `tapir:resize_viewport --text-scale` | Any target other than `flutter-tester`; on the tester as above |
 | `tapir:perf_end` | The report is `refused` (the engine drew nothing; no metrics) |
 | `tapir:perf_compare` | An error-level regression |
+| `tapir:perf_cpu` | No samples, a VM that refused, no running app, or a bad option or file |
 | `tapir:perf_campaign` | Any scenario failed |
 | `tapir:doctor` | The semantics row failed: the running app answered that its tree is off, or that it registers no `ext.tapir.*` at all (the other rows only warn or skip) |
 
@@ -208,10 +209,16 @@ In Chrome an `Emulation.*` override lasts only as long as the CDP session that s
 ./bin/dowel tapir:perf_insight --id=I1 --token=perf-1
 ./bin/dowel tapir:perf_trace --out=build/perf/trace.json
 
+./bin/dowel tapir:perf_cpu --from-start --out=build/perf/cold.cpu.json   # cold start, first
+./bin/dowel tapir:perf_cpu --duration=10         # who blocks the UI isolate
+./bin/dowel tapir:perf_cpu --input=build/perf/cold.cpu.json --limit=20
+
 ./bin/dowel tapir:perf_run --scenario=tool/perf/login.yaml --label=baseline --timing
 ./bin/dowel tapir:perf_compare build/perf/login-baseline.json build/perf/login-candidate.json
 ./bin/dowel tapir:perf_campaign tool/perf/campaign.yaml --platform=chrome --label=base
 ```
+
+`perf_cpu` needs no perf session and reads the VM's CPU samples, so it sees work between frames: `--budget-ms` (16.7) sets what counts as a block. `--input` needs no running app.
 
 `perf_run` also takes `--variant`, `--out`, `--repeat`, `--platform`, `--against` and `--semantics-pass`; `perf_campaign` takes `--out`, `--only`, `--device`, `--cdp-port`, `--timing` and `--semantics-pass`, starts and stops the app itself, runs each scenario from a cold start, retries a failed one and prints `ok` or `FAILED` per scenario. Read `refused` in `perf_end`'s output first: a session the engine did not render through has no metrics, and the perf verbs do not wake a hidden app.
 
