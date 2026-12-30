@@ -83,7 +83,7 @@ Returns `{ candidates: [{ ref, role, label, value, state?, bounds, isEnabled, is
 | `format` | string | `jpeg` | `jpeg` or `png` |
 | `quality` | integer | 70 | JPEG quality |
 
-Returns `{ format, base64, width, height }`; the image is two pixels per logical pixel, whatever the device pixel ratio. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
+Returns `{ format, base64, width, height }`; the image is two pixels per logical pixel, whatever the device pixel ratio. It works in a profile build too; there a ref outside any `RepaintBoundary` also shows what is drawn over it. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
 
 ## Find
 

@@ -1420,6 +1420,11 @@ Without `ref` the capture is the app-root viewport (the `RepaintBoundary` the ho
 the app in under `!kReleaseMode`). With `ref` it is the widget's own render-object region,
 rasterised out of its nearest repaint-boundary ancestor.
 
+A profile build captures as well. It has no debug layers, so a target under a
+`RepaintBoundary` comes from that boundary, and every other target and the whole screen from
+the screen's root layer, repainted for the capture, which shows what is drawn over the
+target too.
+
 The extension has a third mode, `geometry: "true"`, that returns
 `{ rect: {x, y, width, height}, devicePixelRatio: <double> }` and skips rasterising
 altogether. It exists so the CLI can build a CDP clip on web, where rasterising is the

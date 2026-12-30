@@ -8,6 +8,10 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`ext.tapir.screenshot` captures in a profile build.** It read `RenderObject.debugLayer`, which only a debug build fills, so every profile capture failed with "the frame may not have composited yet". A target under a `RepaintBoundary` is now rasterised from that boundary, and every other target and the whole screen from a root layer repainted through `RenderView.replaceRootLayer`, so those two show what is drawn over the target too. A debug build is unchanged. (`lib/src/extensions/ext_screenshot.dart`)
+
 ## [1.3.1] - 2026-12-30
 
 ### Changed

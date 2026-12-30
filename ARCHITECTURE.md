@@ -126,6 +126,6 @@ Hot reload:
 
 - `ext_modal_router.dart:_settleFrame` carries its own 200 ms `endOfFrame.timeout` instead of calling `awaitFrameOrTimeout`: bounded, but a second copy of the bound.
 - `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`. On `flutter-tester` both verbs call `ext.tapir.view` instead, and the view stays.
-- `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none: `lib/src/extensions/ext_screenshot.dart`
+- `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none. A profile build has no `debugLayer`, so it rasterises a `RenderRepaintBoundary` or a root layer it swaps in with `RenderView.replaceRootLayer`: `lib/src/extensions/ext_screenshot.dart`
 
 Last reviewed: 2026-12-24 after the `flutter-tester` view and the silent start.

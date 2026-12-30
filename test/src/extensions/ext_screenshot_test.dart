@@ -296,6 +296,196 @@ void main() {
     }
   });
 
+  group('screenshotHandler without debug layers (profile build)', () {
+    setUp(() {
+      RefRegistry.resetForTesting();
+      screenshotWithoutDebugLayers = true;
+    });
+    tearDown(() {
+      RefRegistry.resetForTesting();
+      screenshotWithoutDebugLayers = false;
+    });
+
+    Future<developer.ServiceExtensionResponse> call(
+      WidgetTester tester,
+      Map<String, String> params,
+    ) async {
+      final developer.ServiceExtensionResponse? response = await tester
+          .runAsync(() {
+            final Future<developer.ServiceExtensionResponse> pending =
+                screenshotHandler('ext.tapir.screenshot', params);
+            // The screen route waits for a frame, and this harness only draws
+            // one when it is told to.
+            tester.binding
+              ..handleBeginFrame(null)
+              ..handleDrawFrame();
+            return pending;
+          });
+      return response!;
+    }
+
+    Future<img_lib.Image> shoot(
+      WidgetTester tester, [
+      Map<String, String> params = const <String, String>{},
+    ]) async {
+      final developer.ServiceExtensionResponse response = await call(
+        tester,
+        <String, String>{'format': 'png', ...params},
+      );
+      expect(response.errorDetail, isNull);
+      final Map<String, dynamic> decoded =
+          jsonDecode(response.result!) as Map<String, dynamic>;
+      return img_lib.decodePng(base64Decode(decoded['base64'] as String))!;
+    }
+
+    String refOf(WidgetTester tester, String key) => RefRegistry.register(
+      rect: Rect.zero,
+      element: tester.element(find.byKey(Key(key), skipOffstage: false)),
+      groupId: 'g',
+      isTextField: false,
+    );
+
+    List<int> pixel(img_lib.Image image, int x, int y) {
+      final img_lib.Pixel p = image.getPixel(x, y);
+      return <int>[p.r.toInt(), p.g.toInt(), p.b.toInt()];
+    }
+
+    const List<int> red = <int>[255, 0, 0];
+    const List<int> blue = <int>[0, 0, 255];
+
+    testWidgets('captures the whole screen, what is painted above the '
+        'outermost RepaintBoundary included', (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(600, 300);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: ColoredBox(color: Color(0xFFFF0000)),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                width: 20,
+                height: 20,
+                child: ColoredBox(color: Color(0xFF0000FF)),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final img_lib.Image image = await shoot(tester);
+
+      expect(<int>[image.width, image.height], <int>[400, 200]);
+      expect(pixel(image, 10, 10), blue);
+      expect(pixel(image, 100, 100), red);
+    });
+
+    testWidgets('captures a ref at 2 pixels per logical pixel, with and '
+        'without a RepaintBoundary around it', (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(600, 300);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              ColoredBox(
+                key: Key('plain'),
+                color: Color(0xFFFF0000),
+                child: SizedBox(width: 40, height: 20),
+              ),
+              RepaintBoundary(
+                child: ColoredBox(
+                  key: Key('bounded'),
+                  color: Color(0xFF0000FF),
+                  child: SizedBox(width: 40, height: 20),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final img_lib.Image plain = await shoot(tester, <String, String>{
+        'ref': refOf(tester, 'plain'),
+      });
+      final img_lib.Image bounded = await shoot(tester, <String, String>{
+        'ref': refOf(tester, 'bounded'),
+      });
+
+      expect(<int>[plain.width, plain.height], <int>[80, 40]);
+      expect(pixel(plain, 40, 20), red);
+      expect(<int>[bounded.width, bounded.height], <int>[80, 40]);
+      expect(pixel(bounded, 40, 20), blue);
+    });
+
+    testWidgets('crops a sub-rect out of a RepaintBoundary', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              child: Row(
+                key: Key('halves'),
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ColoredBox(
+                    color: Color(0xFFFF0000),
+                    child: SizedBox(width: 20, height: 20),
+                  ),
+                  ColoredBox(
+                    color: Color(0xFF0000FF),
+                    child: SizedBox(width: 20, height: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final img_lib.Image image = await shoot(tester, <String, String>{
+        'ref': refOf(tester, 'halves'),
+        'rect': '20,0,10,5',
+      });
+
+      expect(<int>[image.width, image.height], <int>[20, 10]);
+      expect(pixel(image, 0, 0), blue);
+      expect(pixel(image, 19, 9), blue);
+    });
+
+    testWidgets('says so when the RepaintBoundary was never painted', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const Offstage(
+          child: RepaintBoundary(
+            child: SizedBox(key: Key('hidden'), width: 40, height: 20),
+          ),
+        ),
+      );
+
+      final developer.ServiceExtensionResponse response = await call(
+        tester,
+        <String, String>{'ref': refOf(tester, 'hidden')},
+      );
+
+      expect(response.errorDetail, contains('never been painted'));
+    });
+  });
+
   group('screenshotHandler — geometry mode', () {
     setUp(RefRegistry.resetForTesting);
     tearDown(RefRegistry.resetForTesting);
