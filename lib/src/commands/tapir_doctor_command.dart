@@ -6,7 +6,6 @@ import 'package:meta/meta.dart';
 
 import '../cdp/cdp_client.dart';
 import '../utils/chrome_pid.dart';
-import '../utils/session_vm_service.dart';
 import 'tapir_install_command.dart';
 import 'tapir_resize_viewport_command.dart' show isFlutterTesterSession;
 
@@ -273,7 +272,7 @@ class TapirDoctorCommand extends DowelCommand {
         ) ==
         null;
     final Object? uri = ours
-        ? await sessionVmServiceUri(state)
+        ? await recoverVmServiceUri(state)
         : state['vmServiceUri'];
     if (uri is! String || uri.isEmpty) return null;
 

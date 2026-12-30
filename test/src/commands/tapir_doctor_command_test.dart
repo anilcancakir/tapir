@@ -867,10 +867,14 @@ Future<void> main() async {
           return VmServiceClient(uri);
         };
 
-        await TapirDoctorCommand.defaultAppProbe(<String, dynamic>{
+        final Map<String, dynamic> session = <String, dynamic>{
+          'pid': pid,
           'vmServiceUri': null,
           'projectRoot': Directory.current.path,
-        });
+        };
+        await StateFile.write(session);
+
+        await TapirDoctorCommand.defaultAppProbe(session);
 
         expect(dialled, <String>['ws://127.0.0.1:1/s3cr3t=/ws']);
         expect(

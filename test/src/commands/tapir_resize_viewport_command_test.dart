@@ -630,10 +630,18 @@ void main() {
           '\n',
         );
 
-      final (int exit, String said) = await resize(
-        <String, Object?>{'width': '375', 'height': '812'},
-        <String, dynamic>{'vmServiceUri': null, 'booting': true, 'pid': pid},
-      );
+      final Map<String, dynamic> session = <String, dynamic>{
+        'device': 'flutter-tester',
+        'vmServiceUri': null,
+        'booting': true,
+        'pid': pid,
+      };
+      await StateFile.write(session);
+
+      final (int exit, String said) = await resize(<String, Object?>{
+        'width': '375',
+        'height': '812',
+      }, session);
 
       expect(exit, 0, reason: said);
       expect(service.viewCalls, hasLength(1));
