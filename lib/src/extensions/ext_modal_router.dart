@@ -1,4 +1,5 @@
 import 'dart:developer' as developer;
+import 'dart:ui' show FlutterView, Tristate;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
@@ -15,6 +16,7 @@ import '../utils/error_envelope.dart';
 import '../utils/frame_sync.dart';
 import '../utils/key_press.dart';
 import '../utils/perf_interaction.dart';
+import '../utils/semantics_rect.dart';
 
 // ---------------------------------------------------------------------------
 // Self-registration entry point
@@ -385,40 +387,44 @@ bool _hasOpenOverlay() {
   return false;
 }
 
-/// Finds the first tappable Semantics node whose label matches one of
-/// [_kDismissLabels] (case-insensitive) and synthesizes a tap at its center.
-/// Returns `true` when a matching affordance was tapped, `false` otherwise.
+/// Taps the centre of the enabled button named by the first of
+/// [_kDismissLabels] the live tree has, so "Cancel" goes before an "OK" that
+/// is drawn first. Returns whether one was tapped.
 bool _tapDismissAffordance() {
-  final SemanticsNode? root = RendererBinding
-      .instance
-      .rootPipelineOwner
-      .semanticsOwner
-      ?.rootSemanticsNode;
-  if (root == null) return false;
-
-  SemanticsNode? match;
-  void visit(SemanticsNode node) {
-    if (match != null) return;
+  // 1. Name every button. The semantics of a view belong to the pipeline
+  //    owner of that view; the root owner has none of its own.
+  final Map<String, SemanticsNode> buttons = <String, SemanticsNode>{};
+  bool visit(SemanticsNode node) {
     final SemanticsData data = node.getSemanticsData();
-    final String label = data.label.trim();
     final bool tappable =
         data.flagsCollection.isButton || data.hasAction(SemanticsAction.tap);
-    if (tappable && _matchesDismissLabel(label)) {
-      match = node;
-      return;
+    if (tappable && data.flagsCollection.isEnabled != Tristate.isFalse) {
+      buttons.putIfAbsent(data.label.trim().toLowerCase(), () => node);
     }
-    node.visitChildren((SemanticsNode child) {
-      visit(child);
-      return match == null;
-    });
+    node.visitChildren(visit);
+
+    return true;
   }
 
-  visit(root);
+  void visitOwner(PipelineOwner owner) {
+    final SemanticsNode? root = owner.semanticsOwner?.rootSemanticsNode;
+    if (root != null) visit(root);
+    owner.visitChildren(visitOwner);
+  }
+
+  visitOwner(RendererBinding.instance.rootPipelineOwner);
+
+  // 2. Pick by label.
+  final SemanticsNode? match = _kDismissLabels
+      .map((String label) => buttons[label.toLowerCase()])
+      .nonNulls
+      .firstOrNull;
   if (match == null) return false;
 
-  final Rect rect = match!.rect;
-  final Offset center = rect.center;
-  final int viewId = resolveViewFor(null).viewId;
+  // 3. Tap it.
+  final FlutterView view = resolveViewFor(null);
+  final Offset center = globalRectOfNode(match, view).center;
+  final int viewId = view.viewId;
   final int pointerId = nextSyntheticPointerId();
   WidgetsBinding.instance.handlePointerEvent(
     PointerDownEvent(
@@ -438,15 +444,4 @@ bool _tapDismissAffordance() {
     ),
   );
   return true;
-}
-
-/// Returns `true` when [label] equals any [_kDismissLabels] entry,
-/// case-insensitively.
-bool _matchesDismissLabel(String label) {
-  if (label.isEmpty) return false;
-  final String lowered = label.toLowerCase();
-  for (final String candidate in _kDismissLabels) {
-    if (candidate.toLowerCase() == lowered) return true;
-  }
-  return false;
 }

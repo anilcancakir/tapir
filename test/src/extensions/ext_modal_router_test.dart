@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -484,6 +485,113 @@ void main() {
     });
   });
 
+  group('tapirResetOverlaysHandler over a modal only its button closes', () {
+    /// Opens a modal that refuses every pop and holds [labels] as buttons,
+    /// away from the top left corner. A press logs the label and closes it.
+    Future<_FakeModalRoute> open(
+      WidgetTester tester,
+      List<String> labels,
+      List<String> pressed, {
+      Set<String> disabled = const {},
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TextButton(
+              onPressed: () => pressed.add('page'),
+              child: const Text('Cancel'),
+            ),
+          ),
+        ),
+      );
+      final _FakeModalRoute modal = _FakeModalRoute(
+        label: 'refusing',
+        guard: _ExitGuard.refuse,
+        child: (_FakeModalRoute route) => Material(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final String label in labels)
+                TextButton(
+                  onPressed: disabled.contains(label)
+                      ? null
+                      : () {
+                          pressed.add(label);
+                          route.navigator!.removeRoute(route);
+                        },
+                  child: Text(label),
+                ),
+            ],
+          ),
+        ),
+      );
+      unawaited(
+        tester.state<NavigatorState>(find.byType(Navigator)).push(modal),
+      );
+      await tester.pumpAndSettle();
+
+      return modal;
+    }
+
+    /// Runs the handler while pumping frames: a Navigator absorbs pointers
+    /// from a pop until the next frame, as it does in a running app.
+    Future<Map<String, dynamic>> reset(WidgetTester tester) async {
+      developer.ServiceExtensionResponse? response;
+      unawaited(
+        tapirResetOverlaysHandler(
+          'ext.tapir.reset_overlays',
+          const <String, String>{},
+        ).then((value) => response = value),
+      );
+      for (int frame = 0; frame < 40 && response == null; frame++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(response?.errorCode, isNull);
+
+      return jsonDecode(response!.result!) as Map<String, dynamic>;
+    }
+
+    for (final String label in const ['Cancel', 'close']) {
+      testWidgets('taps "$label"', (tester) async {
+        final List<String> pressed = <String>[];
+        final _FakeModalRoute modal = await open(tester, [label], pressed);
+
+        final Map<String, dynamic> json = await reset(tester);
+
+        expect(json['popped'], 0);
+        expect(json['dismissTapped'], isTrue);
+        expect(pressed, [label]);
+        expect(modal.isActive, isFalse);
+      });
+    }
+
+    testWidgets('prefers "Cancel" to an "OK" that comes first', (tester) async {
+      final List<String> pressed = <String>[];
+      await open(tester, ['OK', 'Cancel'], pressed);
+
+      expect((await reset(tester))['dismissTapped'], isTrue);
+      expect(pressed, ['Cancel']);
+    });
+
+    testWidgets('passes over a disabled button', (tester) async {
+      final List<String> pressed = <String>[];
+      await open(tester, ['Cancel', 'Close'], pressed, disabled: {'Cancel'});
+
+      expect((await reset(tester))['dismissTapped'], isTrue);
+      expect(pressed, ['Close']);
+    });
+
+    testWidgets('reports no tap when no button matches', (tester) async {
+      final List<String> pressed = <String>[];
+      final _FakeModalRoute modal = await open(tester, ['Keep'], pressed);
+
+      expect((await reset(tester))['dismissTapped'], isFalse);
+      expect(pressed, isEmpty);
+      expect(modal.isActive, isTrue);
+    });
+  });
+
   group('isModalRoute', () {
     test('returns true for a PopupRoute subclass', () {
       expect(isModalRoute(_TestPopupRoute<void>()), isTrue);
@@ -623,11 +731,15 @@ enum _ExitGuard {
 final class _FakeModalRoute extends PopupRoute<void> {
   _FakeModalRoute({
     required this.label,
+    this.child,
     this.guard = _ExitGuard.none,
     this.popLog,
   });
 
   final String label;
+
+  /// What the modal shows instead of its [label].
+  final Widget Function(_FakeModalRoute route)? child;
 
   final _ExitGuard guard;
 
@@ -677,7 +789,7 @@ final class _FakeModalRoute extends PopupRoute<void> {
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) => Center(child: Text(label));
+  ) => Center(child: child?.call(this) ?? Text(label));
 }
 
 class _TestPopupRoute<T> extends PopupRoute<T> {
