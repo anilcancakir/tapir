@@ -46,6 +46,7 @@ void main() {
     'tapir:perf_insight',
     'tapir:perf_run',
     'tapir:perf_compare',
+    'tapir:perf_cpu',
     'tapir:perf_campaign',
   };
 

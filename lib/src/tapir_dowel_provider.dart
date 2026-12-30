@@ -26,6 +26,7 @@ import 'commands/tapir_observe_command.dart';
 import 'commands/tapir_perf_begin_command.dart';
 import 'commands/tapir_perf_campaign_command.dart';
 import 'commands/tapir_perf_compare_command.dart';
+import 'commands/tapir_perf_cpu_command.dart';
 import 'commands/tapir_perf_end_command.dart';
 import 'commands/tapir_perf_insight_command.dart';
 import 'commands/tapir_perf_run_command.dart';
@@ -195,11 +196,12 @@ class TapirDowelProvider extends DowelServiceProvider {
     TapirPerfBeginCommand(),
     TapirPerfEndCommand(),
     TapirPerfInsightCommand(),
-    // Host-side perf: the scenario runner, the run-file compare and the
-    // Chrome Trace export.
+    // Host-side perf: the scenario runner, the run-file compare, the Chrome
+    // Trace export and the CPU sample analysis.
     TapirPerfRunCommand(),
     TapirPerfCompareCommand(),
     TapirPerfTraceCommand(),
+    TapirPerfCpuCommand(),
     // The whole campaign, one cold start per scenario (CLI only).
     TapirPerfCampaignCommand(),
     // Batch: several verbs on one connection, one round trip.
@@ -2451,6 +2453,78 @@ class TapirDowelProvider extends DowelServiceProvider {
       extensionMethod: 'dowel:tapir:perf_trace',
     ),
     // -------------------------------------------------------------------
+    // Perf CPU: which code blocked the UI isolate, from the VM samples.
+    //
+    // Through the substrate because it calls the VM Service's own sampling
+    // methods, not an app extension, and also reads a saved profile.
+    // -------------------------------------------------------------------
+    McpToolDescriptor(
+      name: 'tapir_perf_cpu',
+      description:
+          'Report what blocked the UI isolate, from the VM CPU samples.\n'
+          '\n'
+          'Answers what frame timings cannot: which code kept the isolate '
+          'busy, when and for how long, including work between frames (a '
+          'database read in a timer or a response callback) that shows in '
+          'no frame build time. Lists blocks over the budget with the '
+          'package functions under them, then the packages that own the '
+          'time (innermost frame outside Flutter, dart:* and native code) '
+          'and their top functions. Measure a profile build; debug numbers '
+          'mislead. Tapir\'s semantics tree is held, so its cost is in the '
+          'samples.\n'
+          '\n'
+          'Usage:\n'
+          '- Default: sample the running app for duration seconds (5) '
+          'while something happens in it. This clears the VM sample buffer.\n'
+          '- Set from-start=true for cold-start work: everything still '
+          'buffered since process start. Call it before any duration run.\n'
+          '- Pass input to analyse a saved profile without an app, out to '
+          'save this one.\n'
+          '- budget-ms (16.7) sets what counts as a block, limit (10) how '
+          'many are listed; json=true returns the full result.\n'
+          '- Refused when there are no samples (a web session has none).',
+      inputSchema: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'duration': <String, dynamic>{
+            'type': 'number',
+            'description':
+                'Seconds to sample from now (default 5); '
+                'clears the sample buffer.',
+          },
+          'from-start': <String, dynamic>{
+            'type': 'boolean',
+            'description': 'Read the whole sample buffer instead.',
+          },
+          'input': <String, dynamic>{
+            'type': 'string',
+            'description': 'Saved profile to analyse, no app needed.',
+          },
+          'out': <String, dynamic>{
+            'type': 'string',
+            'description': 'File to save the raw profile to.',
+          },
+          'budget-ms': <String, dynamic>{
+            'type': 'number',
+            'description':
+                'Report blocks longer than this '
+                '(default 16.7).',
+          },
+          'limit': <String, dynamic>{
+            'type': 'integer',
+            'description': 'Blocks to list (default 10).',
+          },
+          'json': <String, dynamic>{
+            'type': 'boolean',
+            'description': 'Return the result as JSON.',
+          },
+        },
+        'required': <String>[],
+        'additionalProperties': false,
+      },
+      extensionMethod: 'dowel:tapir:perf_cpu',
+    ),
+    // -------------------------------------------------------------------
     // 35. Run: a batch of verb lines in one call.
     //
     // Through the substrate because the batch dispatches each step's CLI
@@ -2479,7 +2553,7 @@ class TapirDowelProvider extends DowelServiceProvider {
           'failure. A step whose `--until` text does not appear fails.\n'
           '- A step cannot be another run, nor a verb that does not run '
           'on the connected app (resize, device, install, doctor, '
-          'perf_campaign, perf_compare); a step that ends the app '
+          'perf_campaign, perf_compare, perf_cpu); a step that ends the app '
           '(close_app, perf_run) must come last.\n'
           '- Refs minted by a snap inside the batch are not known before '
           'the call: target by `--find=<label>` or `--find-key=<key>`, or '

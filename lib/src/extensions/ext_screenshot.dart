@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:image/image.dart' as img_lib;
@@ -10,11 +11,17 @@ import 'package:image/image.dart' as img_lib;
 import 'package:dowel/dowel.dart';
 
 import '../ref_registry.dart';
+import '../utils/frame_sync.dart';
 import '../utils/tapir_exceptions.dart';
 import '../utils/tapir_register.dart';
 import '../utils/tapir_response.dart';
 import '../utils/error_envelope.dart';
 import 'ext_pointer.dart' show resolveRefForAction;
+
+/// Takes the profile-build capture route in a debug build, which is the only
+/// build a widget test runs in.
+@visibleForTesting
+bool screenshotWithoutDebugLayers = false;
 
 /// Registers the `ext.tapir.screenshot` VM Service extension.
 ///
@@ -51,6 +58,11 @@ void registerScreenshotExtension() {
 /// ```json
 /// { "format": "jpeg", "base64": "<base64>", "width": 2880, "height": 1800 }
 /// ```
+///
+/// A profile build keeps no debug layers, so it captures through public
+/// painting APIs: a target under a `RepaintBoundary` from that boundary, any
+/// other target and the whole screen from a repainted root layer, which shows
+/// whatever is drawn over the target too.
 ///
 /// With `geometry: 'true'` the handler resolves the same target but skips
 /// rasterising entirely and returns the target's rect in VIEWPORT logical
@@ -100,11 +112,10 @@ Future<developer.ServiceExtensionResponse> screenshotHandler(
       );
     }
 
-    // 3. Resolve the capture target: the OffsetLayer to rasterise PLUS the
-    //    bounds (in layer-local coordinates) to rasterise out of it. The
-    //    target shape is uniform across all three modes (no ref, ref only,
-    //    ref + rect); only how we derive the bounds differs.
-    final _CaptureTarget target = _resolveCaptureTarget(
+    // 3. Resolve the capture target: how to rasterise it. The target shape is
+    //    uniform across all three modes (no ref, ref only, ref + rect); only
+    //    how we derive the bounds differs.
+    final Future<ui.Image> Function() rasterise = _resolveCaptureTarget(
       ref: (ref != null && ref.isNotEmpty) ? ref : null,
       subRect: subRect,
     );
@@ -112,10 +123,7 @@ Future<developer.ServiceExtensionResponse> screenshotHandler(
     // 4. Rasterise. toImage asserts !debugNeedsPaint — safe because the
     //    extension only fires after a frame has painted; in tests the
     //    caller pumps once before invoking us.
-    final ui.Image img = await target.layer.toImage(
-      target.bounds,
-      pixelRatio: target.pixelRatio,
-    );
+    final ui.Image img = await rasterise();
     final int width = img.width;
     final int height = img.height;
 
@@ -260,21 +268,6 @@ Map<String, dynamic> _resolveViewportGeometry({
 /// text, whatever the device pixel ratio.
 const double _imageScale = 2.0;
 
-/// What [screenshotHandler] needs to call [OffsetLayer.toImage]: the layer to
-/// rasterise, the layer-local rect to rasterise out of it, and the ratio that
-/// makes the image [_imageScale] pixels per logical pixel.
-class _CaptureTarget {
-  const _CaptureTarget({
-    required this.layer,
-    required this.bounds,
-    required this.pixelRatio,
-  });
-
-  final OffsetLayer layer;
-  final Rect bounds;
-  final double pixelRatio;
-}
-
 /// Parses a `x,y,w,h` logical-px rect string. Returns `null` for any input
 /// shape this contract does not accept (wrong component count, non-numeric
 /// parts, negative width/height). The handler turns a `null` return into a
@@ -297,7 +290,13 @@ Rect? _parseSubRect(String? raw) {
   return Rect.fromLTWH(x, y, w, h);
 }
 
-/// Resolves the [OffsetLayer] + bounds pair to feed [OffsetLayer.toImage].
+/// Resolves the call that rasterises the requested region, at [_imageScale]
+/// pixels per logical pixel.
+///
+/// A debug build reads the boundary's debug layer. Every other build has none,
+/// and only a `RenderRepaintBoundary` ([RenderRepaintBoundary.toImage]) or the
+/// screen ([_captureScreen]) can be rasterised through public APIs, so the
+/// ancestor walk stops at one of those two there.
 ///
 /// Three modes, distinguished by the input:
 ///
@@ -320,7 +319,7 @@ Rect? _parseSubRect(String? raw) {
 /// no `isRepaintBoundary` ancestor exists — the last is a structural
 /// impossibility once the framework attaches a RenderView, kept as a
 /// belt-and-braces guard).
-_CaptureTarget _resolveCaptureTarget({
+Future<ui.Image> Function() _resolveCaptureTarget({
   required String? ref,
   required Rect? subRect,
 }) {
@@ -334,10 +333,14 @@ _CaptureTarget _resolveCaptureTarget({
   // 2. Find the nearest ancestor (or self) flagged isRepaintBoundary. Any
   //    such RenderObject has an OffsetLayer attached (TransformLayer for
   //    RenderView and OffsetLayer for RenderRepaintBoundary both qualify
-  //    — TransformLayer extends OffsetLayer).
-  final RenderObject boundaryRO = _findRepaintBoundaryAncestor(startRO);
-  final Layer? boundaryLayer = boundaryRO.debugLayer;
-  if (boundaryLayer is! OffsetLayer) {
+  //    — TransformLayer extends OffsetLayer). debugLayer is filled only while
+  //    asserts run, so other builds stop at a boundary they can rasterise.
+  final bool publicRoute = !kDebugMode || screenshotWithoutDebugLayers;
+  final RenderObject boundaryRO = publicRoute
+      ? _findRasterisableAncestor(startRO)
+      : _findRepaintBoundaryAncestor(startRO);
+  final Layer? boundaryLayer = publicRoute ? null : boundaryRO.debugLayer;
+  if (!publicRoute && boundaryLayer is! OffsetLayer) {
     throw StateError(
       'ext.tapir.screenshot: repaint-boundary ancestor has no OffsetLayer '
       '(layer runtime type: ${boundaryLayer?.runtimeType}). The frame may '
@@ -364,13 +367,150 @@ _CaptureTarget _resolveCaptureTarget({
 
   // 4. The layer of a [RenderView] is in physical pixels already, every other
   //    boundary's in logical ones.
-  return _CaptureTarget(
-    layer: boundaryLayer,
-    bounds: bounds,
-    pixelRatio: boundaryRO is RenderView
-        ? _imageScale / boundaryRO.configuration.devicePixelRatio
-        : _imageScale,
+  final double pixelRatio = boundaryRO is RenderView
+      ? _imageScale / boundaryRO.configuration.devicePixelRatio
+      : _imageScale;
+
+  if (boundaryLayer is OffsetLayer) {
+    return () => boundaryLayer.toImage(bounds, pixelRatio: pixelRatio);
+  }
+  if (boundaryRO is RenderRepaintBoundary) {
+    return () => _captureBoundary(boundaryRO, bounds);
+  }
+  return () => _captureScreen(boundaryRO as RenderView, bounds, pixelRatio);
+}
+
+/// The nearest ancestor (or self) of [start] that can be rasterised without
+/// debug layers: a `RenderRepaintBoundary`, or the screen's `RenderView`.
+RenderObject _findRasterisableAncestor(RenderObject start) {
+  RenderObject? cursor = start;
+  while (cursor != null) {
+    if (cursor is RenderRepaintBoundary || cursor is RenderView) return cursor;
+    cursor = cursor.parent;
+  }
+  throw StateError(
+    'ext.tapir.screenshot: no RepaintBoundary or screen above $start. The '
+    'render tree is detached.',
   );
+}
+
+/// Rasterises [bounds] (in [boundary]'s logical coordinates) through the public
+/// [RenderRepaintBoundary.toImage], then crops the picture to them.
+///
+/// Throws [StateError] when the boundary has no picture: `toImage` reads a
+/// layer a boundary that never painted does not have.
+Future<ui.Image> _captureBoundary(
+  RenderRepaintBoundary boundary,
+  Rect bounds,
+) async {
+  final ui.Image whole;
+  try {
+    whole = await boundary.toImage(pixelRatio: _imageScale);
+  } on Error catch (e) {
+    throw StateError(
+      'ext.tapir.screenshot: the RepaintBoundary around this target has never '
+      'been painted (offstage, or outside what a list draws), so there is no '
+      'picture of it. Bring it on screen and retry. ($e)',
+    );
+  }
+
+  final Rect crop = cropOfBoundaryPicture(
+    bounds,
+    boundary.size,
+    whole.width,
+    whole.height,
+  );
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawImage(whole, -crop.topLeft, Paint());
+  final ui.Picture picture = recorder.endRecording();
+  try {
+    // Rounded up, as OffsetLayer.toImage does, so both routes agree on size.
+    return await picture.toImage(crop.width.ceil(), crop.height.ceil());
+  } finally {
+    picture.dispose();
+    whole.dispose();
+  }
+}
+
+/// Where [bounds] (logical, inside a boundary of [size]) lies on that
+/// boundary's picture of [width] by [height] pixels.
+///
+/// The engine shrinks a picture over the GPU texture limit, so a picture
+/// smaller than the requested one is cropped at its own scale.
+@visibleForTesting
+Rect cropOfBoundaryPicture(Rect bounds, Size size, int width, int height) {
+  double scale(int pixels, double logical) =>
+      pixels < (logical * _imageScale).ceil() ? pixels / logical : _imageScale;
+  final double x = scale(width, size.width);
+  final double y = scale(height, size.height);
+
+  return Rect.fromLTRB(
+    bounds.left * x,
+    bounds.top * y,
+    bounds.right * x,
+    bounds.bottom * y,
+  );
+}
+
+/// Completes when the whole-screen capture in flight ends; null when none is.
+Future<void>? _screenCapture;
+
+/// Rasterises [bounds] of the screen in a build without debug layers.
+///
+/// `RenderView` has no `toImage`, so it is given a fresh root layer through
+/// [RenderView.replaceRootLayer], the step the framework takes itself when the
+/// device pixel ratio changes, and that layer is rasterised once a frame has
+/// painted the whole tree into it. Platform views and system UI are not part of
+/// Flutter's layers, so they are absent, as in a debug build.
+///
+/// Captures run one at a time: a second [RenderView.replaceRootLayer] drops the
+/// first one's layer before a frame paints it, and that capture would return an
+/// empty picture as a success.
+///
+/// Throws [StateError] when no frame runs, since the layer would be empty.
+Future<ui.Image> _captureScreen(
+  RenderView view,
+  Rect bounds,
+  double pixelRatio,
+) async {
+  while (_screenCapture != null) {
+    await _screenCapture;
+  }
+  final Completer<void> done = Completer<void>();
+  _screenCapture = done.future;
+
+  try {
+    return await _repaintScreen(view, bounds, pixelRatio);
+  } finally {
+    // Completed without an error, so a failed capture does not block the next.
+    _screenCapture = null;
+    done.complete();
+  }
+}
+
+Future<ui.Image> _repaintScreen(
+  RenderView view,
+  Rect bounds,
+  double pixelRatio,
+) async {
+  final TransformLayer layer = TransformLayer(
+    transform: view.configuration.toMatrix(),
+  )..attach(view);
+  view.replaceRootLayer(layer);
+
+  bool painted = true;
+  await WidgetsBinding.instance.endOfFrame.timeout(
+    kFrameSyncTimeout,
+    onTimeout: () => painted = false,
+  );
+  if (!painted) {
+    throw StateError(
+      'ext.tapir.screenshot: no frame ran (a hidden or occluded window draws '
+      'none), so the screen could not be repainted for the capture. Bring the '
+      'app to the front and retry.',
+    );
+  }
+  return layer.toImage(bounds, pixelRatio: pixelRatio);
 }
 
 /// Walks up from [start] (including [start] itself) and returns the first

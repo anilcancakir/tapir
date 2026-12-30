@@ -66,6 +66,7 @@ alphabetically; each link jumps to the per-tool entry in [tool-reference.md](too
 | [`tapir_observe`](tool-reference.md#tapir_observe) | Structured candidate list of interactive widgets (Stagehand pattern). |
 | [`tapir_perf_begin`](tool-reference.md#tapir_perf_begin) | Open a performance measurement session around an interaction. |
 | [`tapir_perf_compare`](tool-reference.md#tapir_perf_compare) | Judge one `tapir_perf_run` file against another. |
+| [`tapir_perf_cpu`](tool-reference.md#tapir_perf_cpu) | Report what blocked the UI isolate, from the VM CPU samples. |
 | [`tapir_perf_end`](tool-reference.md#tapir_perf_end) | Close the session and read a bounded report with ranked insights. |
 | [`tapir_perf_insight`](tool-reference.md#tapir_perf_insight) | Drill into one insight of the last report. |
 | [`tapir_perf_run`](tool-reference.md#tapir_perf_run) | Run a perf scenario several times from a clean start and write the medians to a file. |
@@ -108,7 +109,8 @@ dispatch path. Tapir uses two:
   (`tapir:hot_reload_and_snap`), `tapir_resize_viewport` (`tapir:resize_viewport`),
   `tapir_device_profile` (`tapir:device_profile`), `tapir_text_scale` (`tapir:text_scale`),
   `tapir_perf_run` (`tapir:perf_run`),
-  `tapir_perf_compare` (`tapir:perf_compare`), `tapir_perf_trace` (`tapir:perf_trace`) and
+  `tapir_perf_compare` (`tapir:perf_compare`), `tapir_perf_cpu` (`tapir:perf_cpu`),
+  `tapir_perf_trace` (`tapir:perf_trace`) and
   `tapir_run` (`tapir:run`). `tapir_hot_reload_and_snap` reloads the app and then reads it back, which
   from inside the target isolate would deadlock. It reloads by writing `r` to the `flutter run`
   stdin FIFO and tail-polling the log for the reload marker, so it needs a session started by

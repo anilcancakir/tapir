@@ -30,7 +30,7 @@ shell ──tapir:* command ▶ bin/tapir.dart ───┴─ VM Service ─▶
 
 ### The host half (`lib/src/commands/`, `perf/`, `cdp/`, `TapirDowelProvider`, `cli_args.dart`, `bin/tapir.dart`, `lib/cli.dart`)
 
-- Owns: the commands, the MCP descriptors (an `extensionMethod` is `ext.tapir.<verb>`, or a host-side `dowel:tapir:<verb>` route), the CDP client and device presets, the perf run driver, and the CLI wrapper.
+- Owns: the commands, the MCP descriptors (an `extensionMethod` is `ext.tapir.<verb>`, or a host-side `dowel:tapir:<verb>` route), the CDP client and device presets, the perf run driver, the CPU sample analysis (`perf/cpu_profile.dart`, pure), and the CLI wrapper.
 - Depends on: `dowel`. It reaches the app over the VM Service (`ctx.callExtension('ext.tapir.<verb>', ...)`, or dowel's `VmServiceClient` in the perf driver), through the stdin FIFO of `tapir:hot_reload_and_snap`, or over CDP to Chrome.
 
 ### The perf pointers (declared here, assigned elsewhere)
@@ -85,6 +85,8 @@ Performance session:
 3. `perf_end` judges the liveness counter before anything else; otherwise it reads `framePerfReader`, `perfExtrasReader` and `WindDebugRegistry.currentPerf`, and `analysePerf` builds the report with the insight contributors: `lib/src/utils/perf_insights.dart:analysePerf`
 4. The rows behind each insight stay behind `ext.tapir.perf_insight`.
 
+CPU samples (`tapir:perf_cpu`), with no app extension: the command dials the session itself, so `--input` needs no app, and calls the VM Service's own methods on the main isolate, `clearCpuSamples` for a `--duration` window and `getCpuSamples` for the samples. Those are isolate methods on purpose: dowel's client sends an `isolateId` with every call, which the VM refuses on `getVM` and `getVMTimelineMicros`: `lib/src/commands/tapir_perf_cpu_command.dart`, `lib/src/perf/cpu_profile.dart:analyseCpuProfile`
+
 Hot reload:
 
 1. The command writes `r\n` to the stdin FIFO recorded as `stdinPipe` in the dowel session state: `lib/src/commands/tapir_hot_reload_and_snap_command.dart`
@@ -126,6 +128,6 @@ Hot reload:
 
 - `ext_modal_router.dart:_settleFrame` carries its own 200 ms `endOfFrame.timeout` instead of calling `awaitFrameOrTimeout`: bounded, but a second copy of the bound.
 - `tapir:device_profile` overrides belong to its own DevTools session and Chrome drops them when the command exits; only the window bounds persist. A lasting viewport is `tapir:resize_viewport --hold`: `lib/src/commands/tapir_device_profile_command.dart`. On `flutter-tester` both verbs call `ext.tapir.view` instead, and the view stays.
-- `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none: `lib/src/extensions/ext_screenshot.dart`
+- `ext.tapir.screenshot` captures the nearest `isRepaintBoundary` render object; any `RepaintBoundary` is the consumer's, and `install()` adds none. A profile build has no `debugLayer`, so it rasterises a `RenderRepaintBoundary` or a root layer it swaps in with `RenderView.replaceRootLayer`: `lib/src/extensions/ext_screenshot.dart`
 
 Last reviewed: 2026-12-24 after the `flutter-tester` view and the silent start.

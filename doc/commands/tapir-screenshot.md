@@ -104,6 +104,8 @@ The CDP path sends `Page.enable` first (required by Chrome before `Page.captureS
 
 One extra round-trip, and one definition of what a ref covers rather than two. When the ref no longer resolves the command exits `1` instead of falling back to a full-frame capture.
 
+**Profile builds capture too.** A debug build rasterises the nearest repaint boundary. A profile build has no debug layers, so a target under a `RepaintBoundary` is rasterised from that boundary, and every other target, and the whole screen, from the screen's root layer, which is repainted for the capture and shows whatever is drawn over the target. Platform views and system UI are not in Flutter's layers and are absent in both builds. A `RepaintBoundary` that was never painted (offstage, or outside what a list draws) is refused with a message saying so.
+
 ---
 
 <a name="examples"></a>

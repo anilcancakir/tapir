@@ -83,7 +83,7 @@ Returns `{ candidates: [{ ref, role, label, value, state?, bounds, isEnabled, is
 | `format` | string | `jpeg` | `jpeg` or `png` |
 | `quality` | integer | 70 | JPEG quality |
 
-Returns `{ format, base64, width, height }`; the image is two pixels per logical pixel, whatever the device pixel ratio. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
+Returns `{ format, base64, width, height }`; the image is two pixels per logical pixel, whatever the device pixel ratio. It works in a profile build too; there a ref outside any `RepaintBoundary` also shows what is drawn over it. Prefer `ref`: a full tall page costs far more tokens and buries the component. On web the in-isolate capture can hang under CanvasKit; use the CLI `tapir:screenshot --ref=<ref> -o <path>`, which falls back to CDP `Page.captureScreenshot` when the session has a `cdpPort`.
 
 ## Find
 
@@ -239,6 +239,10 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 `a`, `b` (required, run files), `json`. Judges `b` against `a` on counts per painted frame, never raw counts (a run that drew fewer frames would read as faster), and on milliseconds only from timing-mode medians. Returns `{ verdict, thresholds, frames, rows, unchanged, timing }`; fails on an error-level regression.
 
+### tapir_perf_cpu (substrate)
+
+`duration` (seconds, default 5), `from-start`, `input`, `out`, `budget-ms` (16.7), `limit` (10), `json`; `duration`, `from-start` and `input` exclude each other. Reads the VM's CPU samples: blocks on the UI isolate over `budget-ms` with the package functions under them, then `owners` (the innermost package frame; framework, `dart:*` and native code excluded) with their top functions. A `duration` run empties the sample buffer, so take `from-start` first. Refused when there are no samples; warns in a debug build. The semantics tree tapir holds is part of the samples.
+
 ### tapir_perf_trace (substrate)
 
 `out` (required), `token`. Writes the last closed session as Chrome Trace JSON (ui.perfetto.dev, chrome://tracing) and returns only the path. Export before the next `tapir_perf_begin`, which clears the frames it reads.
@@ -247,7 +251,7 @@ No params. Returns `{ sessionToken, refused, mode, env, coverage, summary, count
 
 ### tapir_run
 
-`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step whose `--until` text does not appear fails. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`); one that ends the app (`close_app`, `perf_run`) goes last.
+`steps` (required, verb lines without `tapir:`, such as `"tap --ref=q3"`, `"fill --ref=q1 --text=\"a b\""`, `"snap --grep Total"`), `continue` (default false). Each step is tokenised like a shell and takes that command's own flags. The answer is one line per step (`[1/3] tap --ref=q3 ok: <first output line>`) and then the last step's full output; it stops at the first failure with `step N failed (exit C): <step>`, and `continue: true` runs every step. A step whose `--until` text does not appear fails. A step cannot be another `run` or a verb that does not use the connected app (`resize_viewport`, `device_profile`, `install`, `doctor`, `perf_campaign`, `perf_compare`, `perf_cpu`); one that ends the app (`close_app`, `perf_run`) goes last.
 
 ### tapir_hot_reload_and_snap
 

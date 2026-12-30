@@ -4,7 +4,7 @@ The input schema, return shape and an example payload for every `tapir_*` MCP to
 
 Most tools dispatch through an `ext.tapir.*` VM Service extension. `tapir_hot_reload_and_snap`,
 `tapir_resize_viewport`, `tapir_device_profile`, `tapir_text_scale`, `tapir_perf_run`,
-`tapir_perf_compare`, `tapir_perf_trace` and `tapir_run` route through the `dowel:tapir:*` substrate path to a CLI command,
+`tapir_perf_compare`, `tapir_perf_cpu`, `tapir_perf_trace` and `tapir_run` route through the `dowel:tapir:*` substrate path to a CLI command,
 because their orchestration cannot run inside the target isolate.
 
 Sections are ordered alphabetically. Every section names the dispatch surface
@@ -37,6 +37,7 @@ request; the substrate MCP server wraps the response as `CallToolResult` text co
 - [tapir_perf_begin](#tapir_perf_begin)
 - [tapir_perf_end](#tapir_perf_end)
 - [tapir_perf_compare](#tapir_perf_compare)
+- [tapir_perf_cpu](#tapir_perf_cpu)
 - [tapir_perf_insight](#tapir_perf_insight)
 - [tapir_perf_run](#tapir_perf_run)
 - [tapir_perf_trace](#tapir_perf_trace)
@@ -1052,6 +1053,47 @@ error-level regression, or when a run has no measured repeat.
 
 ---
 
+<a name="tapir_perf_cpu"></a>
+## tapir_perf_cpu
+
+Dispatch: `dowel:tapir:perf_cpu` (runs the CLI command in the MCP server's
+process, which calls the VM Service's own sampling methods)
+
+Report what blocked the UI isolate, from the VM CPU samples: busy blocks over a
+frame budget with the package functions under them, then the packages that own
+the time. Frame timings do not see work between frames. See
+[tapir:perf_cpu](../commands/tapir-perf-cpu.md) for how blocks and owners are read.
+
+### Input schema
+
+| Parameter | Type | Required | Description |
+|:---|:---|:---|:---|
+| `duration` | number | no | Seconds to sample from now (default 5). Empties the VM sample buffer first. |
+| `from-start` | boolean | no | Read everything still buffered since process start. |
+| `input` | string | no | A saved profile to analyse, with no app. |
+| `out` | string | no | Save the raw profile to this file. |
+| `budget-ms` | number | no | Report blocks longer than this (default 16.7). |
+| `limit` | integer | no | Blocks to list (default 10). |
+| `json` | boolean | no | Return the result as JSON. |
+
+`duration`, `from-start` and `input` are three windows; passing two is refused.
+
+### Returns
+
+A compact table, or with `json` `{samplePeriodUs, windowMs, samples, busyPct,
+budgetMs, blockCount, blockSumMs, worstBlockMs, blocks, owners}`. `vmServiceMs`,
+`packagesOmitted`, `warnings` and `out` appear only when there is something to
+say. The call fails when there are no samples, so an idle or unprofiled app
+never reads as fast.
+
+### Example call
+
+```json
+{ "name": "tapir_perf_cpu", "arguments": { "duration": 10, "out": "build/perf/scroll.cpu.json" } }
+```
+
+---
+
 <a name="tapir_perf_insight"></a>
 ## tapir_perf_insight
 
@@ -1364,7 +1406,7 @@ and returns `step N failed (exit C): <step>` with that step's output; with `cont
 it runs every step and reports the first failure. A step with `--until=<text>` whose text does
 not appear fails this way, although its action was sent: do not repeat it. A step cannot be another `tapir_run`, nor a
 verb that does not run on the connected app (resize_viewport, device_profile, text_scale, install, doctor, perf_campaign,
-perf_compare). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--find`,
+perf_compare, perf_cpu). A step that ends the app (`close_app`, `perf_run`) must come last. Use `--find`,
 `--find-key` or `q<N>` handles between steps that change the screen: `e<N>` refs belong to one
 snapshot.
 
@@ -1419,6 +1461,11 @@ infers `format` from the `--output` extension; this tool takes `format` as given
 Without `ref` the capture is the app-root viewport (the `RepaintBoundary` the host wraps
 the app in under `!kReleaseMode`). With `ref` it is the widget's own render-object region,
 rasterised out of its nearest repaint-boundary ancestor.
+
+A profile build captures as well. It has no debug layers, so a target under a
+`RepaintBoundary` comes from that boundary, and every other target and the whole screen from
+the screen's root layer, repainted for the capture, which shows what is drawn over the
+target too.
 
 The extension has a third mode, `geometry: "true"`, that returns
 `{ rect: {x, y, width, height}, devicePixelRatio: <double> }` and skips rasterising
