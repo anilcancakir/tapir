@@ -1085,7 +1085,7 @@ Future<void> main() async {
       // file mid-session and two tapir commands drove the wrong app, which
       // produced a screenshot of an entirely different product.
       TapirDoctorCommand.stateFileReader = () async => <String, dynamic>{
-        'projectRoot': '/repos/depools',
+        'projectRoot': '/repos/storefront',
       };
       TapirDoctorCommand.currentDirectoryProbe = () => '/repos/uptizm';
 
@@ -1095,7 +1095,7 @@ Future<void> main() async {
       );
 
       expect(output.content, contains('Session ownership'));
-      expect(output.content, contains('/repos/depools'));
+      expect(output.content, contains('/repos/storefront'));
       expect(output.content, contains('another project'));
     });
 
