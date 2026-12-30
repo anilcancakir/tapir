@@ -93,10 +93,10 @@ packages:
     dependency: transitive
     description:
       name: dowel
-      sha256: f427e652a008ffd3879434b2058b834f869f0018caf1d6a85bb9f618e5ca3b23
+      sha256: "4a8d5ea75fa4ccc72940f16643fe8f20c027093d7009ae418623de691830a541"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.5"
+    version: "1.3.0"
   fake_async:
     dependency: transitive
     description:
