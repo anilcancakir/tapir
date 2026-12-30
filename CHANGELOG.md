@@ -10,7 +10,7 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ### Added
 
-- **`tapir:perf_cpu` (MCP `tapir_perf_cpu`) reports what blocked the UI isolate.** Work between frames (a database read in a timer or a response callback) stalls the next frame and shows in no build time. It reads the VM's `getCpuSamples` and lists the blocks over a budget (16.7 ms) with the package functions under them, then the packages that own the time and their top functions. `--duration` samples from now, `--from-start` reads everything since process start and says when the buffer has dropped it, `--input` analyses a saved profile without an app and `--out` saves one. A profile with no samples is refused rather than shown as zeros. (`lib/src/commands/tapir_perf_cpu_command.dart`, `lib/src/perf/cpu_profile.dart`)
+- **`tapir:perf_cpu` (MCP `tapir_perf_cpu`) reports what blocked the UI isolate.** Work between frames (a database read in a timer or a response callback) stalls the next frame and shows in no build time. It reads the VM's `getCpuSamples` and lists the blocks over a budget (16.7 ms) with the package functions under them, then the packages that own the time and their top functions. `--duration` samples from now, `--from-start` reads everything since process start and says when the buffer has dropped it, `--input` analyses a saved profile without an app and `--out` saves one. A profile with no samples is refused rather than shown as zeros, and the time the VM service itself spends on the isolate answering a tool is left out and named apart. (`lib/src/commands/tapir_perf_cpu_command.dart`, `lib/src/perf/cpu_profile.dart`)
 
 ### Fixed
 

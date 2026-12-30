@@ -15,6 +15,9 @@ const int _kFunctionLimit = 5;
 const String _kFramework = 'framework';
 const String _kNative = 'engine or native';
 
+/// What the VM's own functions that answer a tool's request start with.
+const String _kVmService = 'dart::Service::';
+
 /// The version or commit a pub cache directory carries after its name.
 final RegExp _kCacheSuffix = RegExp(r'-(\d+\.\d+\.\d+.*|[0-9a-f]{40})$');
 
@@ -26,9 +29,14 @@ final RegExp _kCacheSuffix = RegExp(r'-(\d+\.\d+\.\d+.*|[0-9a-f]{40})$');
 /// the Flutter framework, `dart:*` or native code. [packageNameOf] names a
 /// package directory (its pubspec); without one the directory's name stands.
 ///
+/// Samples of the VM service answering a tool are left out: it runs on the UI
+/// isolate, and one `getCpuSamples` answer holds it for over a second, which
+/// would lead the list of blocks though the app did nothing.
+///
 /// Returns `{samplePeriodUs, windowMs, samples, busyPct, budgetMs, blockCount,
-/// blockSumMs, worstBlockMs, blocks, owners}`, with `packagesOmitted` and
-/// `warnings` (from the profile's `tapirWarnings`) only when there are any.
+/// blockSumMs, worstBlockMs, blocks, owners}`, with `vmServiceMs` (the time
+/// left out), `packagesOmitted` and `warnings` (from the profile's
+/// `tapirWarnings`) only when there are any.
 ///
 /// Throws [FormatException] when [profile] is not a `getCpuSamples` answer, or
 /// holds no sample with a stack: a table of zeros would read as fast.
@@ -49,13 +57,17 @@ Map<String, Object?> analyseCpuProfile(
   }
 
   // 1. Samples arrive unordered, and one without a stack says nothing.
-  final List<_Sample> samples = <_Sample>[
+  final _Frames frames = _Frames(functions, packageNameOf);
+  final List<_Sample> sampled = <_Sample>[
     for (final Object? entry in raw)
       if (entry
           case {'timestamp': final int at, 'stack': final List<Object?> stack}
           when stack.isNotEmpty)
         _Sample(at, stack.cast<int>()),
-  ]..sort((_Sample a, _Sample b) => a.at.compareTo(b.at));
+  ];
+  final List<_Sample> samples =
+      sampled.where((_Sample s) => !_answersTool(s, frames)).toList()
+        ..sort((_Sample a, _Sample b) => a.at.compareTo(b.at));
   if (samples.isEmpty) {
     throw const FormatException(
       'No CPU samples: the profiler is off, the buffer is empty, the isolate '
@@ -64,7 +76,7 @@ Map<String, Object?> analyseCpuProfile(
     );
   }
 
-  final _Frames frames = _Frames(functions, packageNameOf);
+  final int answering = sampled.length - samples.length;
   final int busyMicros = samples.length * period;
   final int origin = switch (profile['timeOriginMicros']) {
     final int value => value,
@@ -162,10 +174,25 @@ Map<String, Object?> analyseCpuProfile(
           ],
         },
     ],
+    if (answering > 0) 'vmServiceMs': ms(answering * period),
     if (packages.length > _kPackageLimit)
       'packagesOmitted': packages.length - _kPackageLimit,
     if (warnings is List<Object?> && warnings.isNotEmpty) 'warnings': warnings,
   };
+}
+
+/// Whether [sample] is the VM service at work for a tool, with no package on
+/// the stack that called into it (an app that logs does).
+bool _answersTool(_Sample sample, _Frames frames) {
+  bool answers = false;
+  for (final int index in sample.stack) {
+    final _Frame frame = frames[index];
+    if (frame.package != null) return false;
+    answers =
+        answers || !frame.isDart && frame.function.startsWith(_kVmService);
+  }
+
+  return answers;
 }
 
 /// The package frames under most samples of [block]; on a tie the inner one

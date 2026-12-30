@@ -145,6 +145,33 @@ void main() {
       ]);
     });
 
+    test('the VM answering a tool is no block, and is told apart', () {
+      final _Samples b = _Samples();
+      final int json = b.native('dart::Script::PrintJSONImpl(...)');
+      final int service = b.native('dart::Service::InvokeMethod(...)');
+      final int event = b.native('dart::Service::HandleEvent(...)');
+      final int log = b.dart('log', _app);
+      b.busy(0, 1299, <int>[json, service]);
+      b.busy(2000, 29, <int>[event, log]); // the app's own log call
+
+      final Map<String, Object?> result = _analyse(
+        b.build(extentMicros: 3000000),
+      );
+
+      expect(result['vmServiceMs'], 1300.0);
+      expect(result['samples'], 30);
+      expect(result['busyPct'], 1.0);
+      expect(_list(result['blocks']).map((x) => x['startMs']), <double>[2000]);
+      expect(_owner(result, 'shop')['pct'], 100.0);
+    });
+
+    test('a profile without such samples does not mention them', () {
+      final _Samples b = _Samples()..busy(0, 20, <int>[0]);
+      b.dart('load', _app);
+
+      expect(_analyse(b.build()), isNot(contains('vmServiceMs')));
+    });
+
     test('unsorted samples are read in time order', () {
       final _Samples b = _Samples();
       final int f = b.dart('load', _app);

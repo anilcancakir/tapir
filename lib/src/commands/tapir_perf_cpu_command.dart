@@ -380,6 +380,12 @@ void _printTable(DowelContext ctx, Map<String, Object?> result) {
       );
     }
   }
+  final Object? answering = result['vmServiceMs'];
+  if (answering != null) {
+    ctx.output.writeln(
+      'left out: $answering ms of the VM service answering tools.',
+    );
+  }
   final Object? omitted = result['packagesOmitted'];
   if (omitted != null) ctx.output.writeln('$omitted more packages not listed.');
 }
