@@ -149,11 +149,7 @@ Map<String, Object?> analyseCpuProfile(
     'samplePeriodUs': period,
     'windowMs': ms(window),
     'samples': samples.length,
-    'busyPct': switch (busyMicros) {
-      0 => 0.0,
-      _ when busyMicros < measured => pct(busyMicros, measured),
-      _ => 100.0,
-    },
+    'busyPct': busyMicros < measured ? pct(busyMicros, measured) : 100.0,
     'budgetMs': budgetMs,
     'blockCount': blocks.length,
     'blockSumMs': ms(

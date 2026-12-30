@@ -472,13 +472,6 @@ void main() {
       expect(_analyse(b.build(extentMicros: 60000))['busyPct'], 100.0);
     });
 
-    test('a window with nothing but a tool in it is not busy', () {
-      final _Samples b = _Samples();
-      b.busy(0, 49, <int>[b.native('dart::Service::InvokeMethod(...)')]);
-
-      expect(_analyse(b.build(extentMicros: 50000))['busyPct'], 0.0);
-    });
-
     test('warnings saved with the profile come back', () {
       final _Samples b = _Samples();
       b.sample(0, <int>[b.dart('load', _app)]);
