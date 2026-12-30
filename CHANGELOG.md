@@ -8,6 +8,11 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`reset_overlays` taps "Cancel" or "Close" on a modal nothing else closes.** The last layer looked for the button in the root pipeline owner, which holds no semantics, and gave up, so `dismissTapped` was always `false`. It now looks inside the modal that is still open and taps the button's place on the screen. Labels go in the documented order, "Cancel" before an "OK" that is drawn first; a disabled button and one a pointer would not reach (scrolled away, or covered) are passed over, and a button of the page behind is never tapped. (`lib/src/extensions/ext_modal_router.dart`)
+- **`tapir:doctor` no longer writes an old session back.** When the app registers no `ext.tapir.*`, the doctor asks again after a second, and used the session record it had read before the wait: a `dowel start` that finished in between lost its `readyAt`, and a stopped session came back. It reads the record again first. (`lib/src/commands/tapir_doctor_command.dart`)
+
 ## [1.3.0] - 2026-12-30
 
 ### Added

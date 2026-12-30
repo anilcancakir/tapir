@@ -420,7 +420,9 @@ class TapirDoctorCommand extends DowelCommand {
     TapirAppReport? app = await appProbe(state);
     if (app?.status == TapirAppStatus.notRegistered) {
       await registrationRetryWait(registrationRetryDelay);
-      app = await appProbe(state);
+      // Read again: the probe can write the state it is given back, over what
+      // a `dowel start` or `dowel stop` left there during the wait.
+      app = await appProbe(await stateFileReader());
     }
 
     // 2. Is tapir registered in the app, or did its build disable it?

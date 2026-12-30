@@ -274,6 +274,36 @@ void main() {
       expect(output.content, isNot(contains('TapirPlugin.install has not')));
     });
 
+    test('the second ask reads the session again', () async {
+      // `dowel start` finished during the wait, or `dowel stop` removed the
+      // session: the state read before it must not reach the probe, which
+      // can write it back.
+      for (final Map<String, dynamic>? after in <Map<String, dynamic>?>[
+        <String, dynamic>{'pid': 7, 'readyAt': '2026-12-30T10:00:00.000Z'},
+        null,
+      ]) {
+        Map<String, dynamic>? session = <String, dynamic>{'pid': 7};
+        TapirDoctorCommand.stateFileReader = () async => session;
+        final List<Map<String, dynamic>?> asked = <Map<String, dynamic>?>[];
+        TapirDoctorCommand.appProbe = (Map<String, dynamic>? state) async {
+          asked.add(state);
+          return const TapirAppReport.notRegistered();
+        };
+        TapirDoctorCommand.registrationRetryWait = (Duration _) async {
+          session = after;
+        };
+
+        await TapirDoctorCommand().handle(
+          DowelContext.bare(MapInput(const {}), BufferedOutput()),
+        );
+
+        expect(asked, <Map<String, dynamic>?>[
+          <String, dynamic>{'pid': 7},
+          after,
+        ]);
+      }
+    });
+
     test('a second not-registered answer is the error', () async {
       int probes = 0;
       TapirDoctorCommand.appProbe = (Map<String, dynamic>? state) async {
