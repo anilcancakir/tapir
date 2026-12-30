@@ -15,8 +15,12 @@ const int _kFunctionLimit = 5;
 const String _kFramework = 'framework';
 const String _kNative = 'engine or native';
 
-/// What the VM's own functions that answer a tool's request start with.
-const String _kVmService = 'dart::Service::';
+/// What the VM's own functions that answer a tool's request start with. Other
+/// `dart::Service::` functions, such as posting an event, serve the app.
+const List<String> _kToolRequests = <String>[
+  'dart::Service::InvokeMethod',
+  'dart::Service::HandleIsolateMessage',
+];
 
 /// The version or commit a pub cache directory carries after its name.
 final RegExp _kCacheSuffix = RegExp(r'-(\d+\.\d+\.\d+.*|[0-9a-f]{40})$');
@@ -31,7 +35,8 @@ final RegExp _kCacheSuffix = RegExp(r'-(\d+\.\d+\.\d+.*|[0-9a-f]{40})$');
 ///
 /// Samples of the VM service answering a tool are left out: it runs on the UI
 /// isolate, and one `getCpuSamples` answer holds it for over a second, which
-/// would lead the list of blocks though the app did nothing.
+/// would lead the list of blocks though the app did nothing. `busyPct` is over
+/// the window less that time, and never above 100.
 ///
 /// Returns `{samplePeriodUs, windowMs, samples, busyPct, budgetMs, blockCount,
 /// blockSumMs, worstBlockMs, blocks, owners}`, with `vmServiceMs` (the time
@@ -87,6 +92,7 @@ Map<String, Object?> analyseCpuProfile(
     final int value when value > 0 => value,
     _ => span,
   };
+  final int measured = window - answering * period;
 
   // 2. Cut the run of samples into blocks.
   final List<List<_Sample>> runs = <List<_Sample>>[];
@@ -143,7 +149,7 @@ Map<String, Object?> analyseCpuProfile(
     'samplePeriodUs': period,
     'windowMs': ms(window),
     'samples': samples.length,
-    'busyPct': pct(busyMicros < window ? busyMicros : window, window),
+    'busyPct': busyMicros < measured ? pct(busyMicros, measured) : 100.0,
     'budgetMs': budgetMs,
     'blockCount': blocks.length,
     'blockSumMs': ms(
@@ -181,18 +187,19 @@ Map<String, Object?> analyseCpuProfile(
   };
 }
 
-/// Whether [sample] is the VM service at work for a tool, with no package on
-/// the stack that called into it (an app that logs does).
+/// Whether [sample] is the VM service at work for a tool, with no package frame
+/// on top of it. The VM can run a request from an interrupt check, so the app
+/// frames under the service are what it interrupted, not what called it.
 bool _answersTool(_Sample sample, _Frames frames) {
-  bool answers = false;
   for (final int index in sample.stack) {
     final _Frame frame = frames[index];
     if (frame.package != null) return false;
-    answers =
-        answers || !frame.isDart && frame.function.startsWith(_kVmService);
+    if (!frame.isDart && _kToolRequests.any(frame.function.startsWith)) {
+      return true;
+    }
   }
 
-  return answers;
+  return false;
 }
 
 /// The package frames under most samples of [block]; on a tie the inner one

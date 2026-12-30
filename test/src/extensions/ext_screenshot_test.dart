@@ -162,6 +162,29 @@ void main() {
   // the pumped widget so the screenshot handler's repaint-boundary lookup
   // resolves successfully.
   // =========================================================================
+  group('cropOfBoundaryPicture', () {
+    const Rect bounds = Rect.fromLTWH(20, 10, 10, 5);
+
+    test('is at 2 pixels per logical pixel on a full-scale picture', () {
+      expect(
+        cropOfBoundaryPicture(bounds, const Size(100, 50), 200, 100),
+        const Rect.fromLTWH(40, 20, 20, 10),
+      );
+      // The picture's size is rounded up, which is not a different scale.
+      expect(
+        cropOfBoundaryPicture(bounds, const Size(40.25, 20), 81, 40),
+        const Rect.fromLTWH(40, 20, 20, 10),
+      );
+    });
+
+    test('follows a picture the engine shrank to the texture limit', () {
+      expect(
+        cropOfBoundaryPicture(bounds, const Size(100, 20000), 50, 10000),
+        const Rect.fromLTWH(10, 5, 5, 2.5),
+      );
+    });
+  });
+
   group('screenshotHandler — end-to-end capture', () {
     testWidgets('captures the root viewport as JPEG by default', (
       WidgetTester tester,
@@ -385,6 +408,64 @@ void main() {
       expect(<int>[image.width, image.height], <int>[400, 200]);
       expect(pixel(image, 10, 10), blue);
       expect(pixel(image, 100, 100), red);
+    });
+
+    testWidgets('two whole-screen captures at once both show the screen', (
+      WidgetTester tester,
+    ) async {
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(600, 300);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(child: ColoredBox(color: Color(0xFFFF0000))),
+              Positioned(
+                left: 0,
+                top: 0,
+                width: 20,
+                height: 20,
+                child: ColoredBox(color: Color(0xFF0000FF)),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final List<developer.ServiceExtensionResponse>? responses = await tester
+          .runAsync(() async {
+            bool done = false;
+            final Future<List<developer.ServiceExtensionResponse>> both =
+                Future.wait(<Future<developer.ServiceExtensionResponse>>[
+                  for (int i = 0; i < 2; i++)
+                    screenshotHandler(
+                      'ext.tapir.screenshot',
+                      const <String, String>{'format': 'png'},
+                    ),
+                ]).whenComplete(() => done = true);
+            // A queued capture needs a frame of its own.
+            while (!done) {
+              tester.binding
+                ..handleBeginFrame(null)
+                ..handleDrawFrame();
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            return both;
+          });
+
+      for (final developer.ServiceExtensionResponse response in responses!) {
+        expect(response.errorDetail, isNull);
+        final Map<String, dynamic> decoded =
+            jsonDecode(response.result!) as Map<String, dynamic>;
+        final img_lib.Image image = img_lib.decodePng(
+          base64Decode(decoded['base64'] as String),
+        )!;
+        expect(<int>[image.width, image.height], <int>[400, 200]);
+        expect(pixel(image, 10, 10), blue);
+        expect(pixel(image, 100, 100), red);
+      }
     });
 
     testWidgets('captures a ref at 2 pixels per logical pixel, with and '

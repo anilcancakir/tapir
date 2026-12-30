@@ -39,7 +39,8 @@ A `--duration` run empties the buffer, so read `--from-start` first. A start tha
 
 - **Blocks.** Samples with a stack are sorted by time. A run with no gap over 3 ms is one busy block, and a block longer than `--budget-ms` is reported. Each lists the package frames under most of its samples.
 - **Owners.** A sample belongs to its innermost frame that is not the Flutter framework, `dart:*` or native code. Those without one count as `framework` when any Dart frame is on the stack, else as `engine or native`. Each package also lists its functions by inclusive time.
-- **The VM service is left out.** It answers tools on the UI isolate (one `getCpuSamples` answer took 1.3 s on a phone), so its samples count in no block, owner or busy share. The last line says how much time that was.
+- **The VM service is left out.** It answers tools on the UI isolate (one `getCpuSamples` answer took 1.3 s on a phone), and can interrupt app code to do it. A sample that reaches a tool's request (`dart::Service::InvokeMethod` or `dart::Service::HandleIsolateMessage`) before any package frame, reading from the innermost, counts in no block, owner or busy share. The last line says how much time that was.
+- **Busy** is the sampled time over the window less the time left out, at most 100%.
 - **Packages** come from each function's source path: `package:`, a pub cache directory, or the `name:` of the pubspec beside the `lib/` directory (the directory name when the pubspec is not on this machine).
 
 ---
@@ -72,6 +73,7 @@ owners (innermost package frame; share of busy samples, functions by inclusive t
 
 - The semantics tree tapir holds costs CPU while the window runs, so it is part of the samples.
 - Only the main isolate is sampled.
+- The VM service is recognised by the engine's symbol names, which an Android build may not carry. There its time can appear as a `(framework or native only)` block.
 - A `--duration` window long enough to overflow the buffer keeps only its latest samples, and nothing says so.
 - Block starts count from the first sample of the window.
 

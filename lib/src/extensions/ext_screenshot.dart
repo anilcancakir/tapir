@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:ui' as ui;
@@ -413,20 +414,46 @@ Future<ui.Image> _captureBoundary(
     );
   }
 
+  final Rect crop = cropOfBoundaryPicture(
+    bounds,
+    boundary.size,
+    whole.width,
+    whole.height,
+  );
   final ui.PictureRecorder recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawImage(whole, -bounds.topLeft * _imageScale, Paint());
+  ui.Canvas(recorder).drawImage(whole, -crop.topLeft, Paint());
   final ui.Picture picture = recorder.endRecording();
   try {
     // Rounded up, as OffsetLayer.toImage does, so both routes agree on size.
-    return await picture.toImage(
-      (bounds.width * _imageScale).ceil(),
-      (bounds.height * _imageScale).ceil(),
-    );
+    return await picture.toImage(crop.width.ceil(), crop.height.ceil());
   } finally {
     picture.dispose();
     whole.dispose();
   }
 }
+
+/// Where [bounds] (logical, inside a boundary of [size]) lies on that
+/// boundary's picture of [width] by [height] pixels.
+///
+/// The engine shrinks a picture over the GPU texture limit, so a picture
+/// smaller than the requested one is cropped at its own scale.
+@visibleForTesting
+Rect cropOfBoundaryPicture(Rect bounds, Size size, int width, int height) {
+  double scale(int pixels, double logical) =>
+      pixels < (logical * _imageScale).ceil() ? pixels / logical : _imageScale;
+  final double x = scale(width, size.width);
+  final double y = scale(height, size.height);
+
+  return Rect.fromLTRB(
+    bounds.left * x,
+    bounds.top * y,
+    bounds.right * x,
+    bounds.bottom * y,
+  );
+}
+
+/// Completes when the whole-screen capture in flight ends; null when none is.
+Future<void>? _screenCapture;
 
 /// Rasterises [bounds] of the screen in a build without debug layers.
 ///
@@ -436,8 +463,32 @@ Future<ui.Image> _captureBoundary(
 /// painted the whole tree into it. Platform views and system UI are not part of
 /// Flutter's layers, so they are absent, as in a debug build.
 ///
+/// Captures run one at a time: a second [RenderView.replaceRootLayer] drops the
+/// first one's layer before a frame paints it, and that capture would return an
+/// empty picture as a success.
+///
 /// Throws [StateError] when no frame runs, since the layer would be empty.
 Future<ui.Image> _captureScreen(
+  RenderView view,
+  Rect bounds,
+  double pixelRatio,
+) async {
+  while (_screenCapture != null) {
+    await _screenCapture;
+  }
+  final Completer<void> done = Completer<void>();
+  _screenCapture = done.future;
+
+  try {
+    return await _repaintScreen(view, bounds, pixelRatio);
+  } finally {
+    // Completed without an error, so a failed capture does not block the next.
+    _screenCapture = null;
+    done.complete();
+  }
+}
+
+Future<ui.Image> _repaintScreen(
   RenderView view,
   Rect bounds,
   double pixelRatio,

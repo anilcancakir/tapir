@@ -160,9 +160,42 @@ void main() {
 
       expect(result['vmServiceMs'], 1300.0);
       expect(result['samples'], 30);
-      expect(result['busyPct'], 1.0);
+      // 30 ms of the 1,700 the window keeps once the service is left out.
+      expect(result['busyPct'], 1.8);
       expect(_list(result['blocks']).map((x) => x['startMs']), <double>[2000]);
       expect(_owner(result, 'shop')['pct'], 100.0);
+    });
+
+    test('a message the service handles is a tool answered too, an event it '
+        'posts is not', () {
+      final _Samples b = _Samples();
+      final int message = b.native('dart::Service::HandleIsolateMessage(...)');
+      final int event = b.native('dart::Service::HandleEvent(...)');
+      b.busy(0, 39, <int>[message]);
+      b.busy(100, 29, <int>[event]);
+
+      final Map<String, Object?> result = _analyse(b.build());
+
+      expect(result['vmServiceMs'], 40.0);
+      expect(result['samples'], 30);
+      expect(_owner(result, 'engine or native')['pct'], 100.0);
+    });
+
+    test('a tool answered from an interrupt is left out with the app frames '
+        'under it', () {
+      final _Samples b = _Samples();
+      final int json = b.native('dart::Script::PrintJSONImpl(...)');
+      final int service = b.native('dart::Service::InvokeMethod(...)');
+      final int load = b.dart('load', _app);
+      b.busy(0, 9, <int>[load]);
+      b.busy(10, 1299, <int>[json, service, load]);
+
+      final Map<String, Object?> result = _analyse(b.build());
+
+      expect(result['vmServiceMs'], 1300.0);
+      expect(result['samples'], 10);
+      expect(result['blockCount'], 0);
+      expect(_owner(result, 'shop')['ms'], 10.0);
     });
 
     test('a profile without such samples does not mention them', () {
@@ -425,6 +458,18 @@ void main() {
       expect(result['samplePeriodUs'], 1000);
       expect(result.containsKey('warnings'), isFalse);
       expect(result.containsKey('packagesOmitted'), isFalse);
+    });
+
+    test('the time left out comes off the window the busy share is over', () {
+      final _Samples b = _Samples();
+      final int f = b.dart('load', _app);
+      final int service = b.native('dart::Service::InvokeMethod(...)');
+      b.busy(0, 24, <int>[f]);
+      b.busy(30, 49, <int>[service]);
+
+      expect(_analyse(b.build(extentMicros: 100000))['busyPct'], 50.0);
+      // A window shorter than what was sampled in it is full, never over.
+      expect(_analyse(b.build(extentMicros: 60000))['busyPct'], 100.0);
     });
 
     test('warnings saved with the profile come back', () {

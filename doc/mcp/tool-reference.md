@@ -1081,8 +1081,10 @@ the time. Frame timings do not see work between frames. See
 ### Returns
 
 A compact table, or with `json` `{samplePeriodUs, windowMs, samples, busyPct,
-budgetMs, blockCount, blockSumMs, worstBlockMs, blocks, owners}`. The call fails
-when there are no samples, so an idle or unprofiled app never reads as fast.
+budgetMs, blockCount, blockSumMs, worstBlockMs, blocks, owners}`. `vmServiceMs`,
+`packagesOmitted`, `warnings` and `out` appear only when there is something to
+say. The call fails when there are no samples, so an idle or unprofiled app
+never reads as fast.
 
 ### Example call
 
