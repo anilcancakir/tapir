@@ -8,6 +8,8 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-31
+
 ### Added
 
 - **`tapir:perf_cpu` (MCP `tapir_perf_cpu`) reports what blocked the UI isolate.** Work between frames (a database read in a timer or a response callback) stalls the next frame and shows in no build time. It reads the VM's `getCpuSamples` and lists the blocks over a budget (16.7 ms) with the package functions under them, then the packages that own the time and their top functions. `--duration` samples from now, `--from-start` reads everything since process start and says when the buffer has dropped it, `--input` analyses a saved profile without an app and `--out` saves one. A profile with no samples is refused rather than shown as zeros, and the time the VM service itself spends on the isolate answering a tool, app code it interrupted included, is left out of the blocks, the owners and the window `busyPct` is over, and named apart. (`lib/src/commands/tapir_perf_cpu_command.dart`, `lib/src/perf/cpu_profile.dart`)
@@ -719,7 +721,8 @@ Initial public release of `fluttersdk_dusk`. E2E driver for Flutter apps. Snapsh
 
 `DuskSnapshotEnricher` typedef, `DuskPlugin.install` / `DuskPlugin.enrichers` / `DuskPlugin.registerNavigateAdapter`, `RefRegistry` public methods (`register`, `lookup`, `registerQuery`, `lookupQuery`, `disposeAll`, `resetForTesting`), and every MCP tool name / `ext.dusk.*` extension name are part of the public 0.0.1 contract. Future releases keep these stable across the 0.x line; any change requires a coordinated bump with `magic` + `wind`.
 
-[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.3.1...HEAD
+[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.4.0...HEAD
+[1.4.0]: https://github.com/anilcancakir/tapir/compare/1.3.1...1.4.0
 [1.3.1]: https://github.com/anilcancakir/tapir/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/anilcancakir/tapir/compare/1.2.1...1.3.0
 [1.2.1]: https://github.com/anilcancakir/tapir/compare/1.2.0...1.2.1
