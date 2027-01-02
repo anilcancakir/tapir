@@ -15,8 +15,9 @@ const double _kDefaultBudgetMs = 16.7;
 
 const int _kDefaultLimit = 10;
 
-/// The extent that reads the whole sample buffer.
-const int _kWholeBuffer = 0x7fffffffffffffff;
+/// The extent that reads the whole sample buffer, in microseconds: the largest
+/// JavaScript holds exactly, since an app's web build compiles this file too.
+const int _kWholeBuffer = 0x1fffffffffffff;
 
 /// Registered by the rendering library inside an `assert`, so debug builds only.
 const String _kDebugOnlyExtension = 'ext.flutter.debugPaint';
