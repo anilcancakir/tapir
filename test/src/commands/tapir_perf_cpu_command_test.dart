@@ -163,7 +163,7 @@ void main() {
       expect(vm.closed, isTrue);
       expect(vm.params.last, <String, dynamic>{
         'timeOriginMicros': 0,
-        'timeExtentMicros': 0x7fffffffffffffff,
+        'timeExtentMicros': 0x1fffffffffffff,
       });
       final Map<String, dynamic> result =
           jsonDecode(output.content.trim()) as Map<String, dynamic>;

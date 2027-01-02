@@ -8,6 +8,10 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An app that compiles tapir's commands in builds for the web again.** `tapir:perf_cpu` held an integer that JavaScript cannot represent, so since 1.4.0 `flutter build web` stopped with "The integer literal can't be represented exactly in JavaScript". A test now compiles `cli.dart` for the web. (`lib/src/commands/tapir_perf_cpu_command.dart`)
+
 ## [1.4.0] - 2026-12-31
 
 ### Added
