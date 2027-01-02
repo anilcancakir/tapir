@@ -8,6 +8,8 @@ This project follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.4.1] - 2027-01-02
+
 ### Fixed
 
 - **An app that compiles tapir's commands in builds for the web again.** `tapir:perf_cpu` held an integer that JavaScript cannot represent, so since 1.4.0 `flutter build web` stopped with "The integer literal can't be represented exactly in JavaScript". A test now compiles `cli.dart` for the web. (`lib/src/commands/tapir_perf_cpu_command.dart`)
@@ -725,7 +727,8 @@ Initial public release of `fluttersdk_dusk`. E2E driver for Flutter apps. Snapsh
 
 `DuskSnapshotEnricher` typedef, `DuskPlugin.install` / `DuskPlugin.enrichers` / `DuskPlugin.registerNavigateAdapter`, `RefRegistry` public methods (`register`, `lookup`, `registerQuery`, `lookupQuery`, `disposeAll`, `resetForTesting`), and every MCP tool name / `ext.dusk.*` extension name are part of the public 0.0.1 contract. Future releases keep these stable across the 0.x line; any change requires a coordinated bump with `magic` + `wind`.
 
-[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.4.0...HEAD
+[Unreleased]: https://github.com/anilcancakir/tapir/compare/1.4.1...HEAD
+[1.4.1]: https://github.com/anilcancakir/tapir/compare/1.4.0...1.4.1
 [1.4.0]: https://github.com/anilcancakir/tapir/compare/1.3.1...1.4.0
 [1.3.1]: https://github.com/anilcancakir/tapir/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/anilcancakir/tapir/compare/1.2.1...1.3.0
